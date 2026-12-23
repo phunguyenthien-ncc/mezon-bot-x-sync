@@ -2,6 +2,7 @@ import { AlertTriangle, ArrowLeft, Calendar, Loader2, User } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { getPostById, updatePost } from '../api/posts';
+import { AttachmentsGrid } from '../components/preview/AttachmentsGrid';
 import { PreviewEditor } from '../components/preview/PreviewEditor';
 import { UrlAttachmentBox } from '../components/preview/UrlAttachmentBox';
 import type { Post, PostStatus } from '../types/post';
@@ -166,6 +167,8 @@ export function PostDetailPage() {
             }}
             onSave={handleSaveUrl}
           />
+
+          <AttachmentsGrid attachments={post.attachments ?? []} />
         </div>
 
         <div className="stack">
