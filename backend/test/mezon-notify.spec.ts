@@ -15,6 +15,7 @@ describe('MezonBotService.sendAlarmReminder (MX-11)', () => {
       host: 'gw.mezon.ai',
       port: '443',
       listenChannelIds: [],
+      commandPrefix: '!post',
     },
     llm: null,
   };
