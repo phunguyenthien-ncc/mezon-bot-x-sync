@@ -1,4 +1,5 @@
 import { Loader2 } from 'lucide-react';
+import { useEffect } from 'react';
 
 interface ConfirmDialogProps {
   open: boolean;
@@ -23,6 +24,17 @@ export function ConfirmDialog({
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
+  useEffect(() => {
+    if (!open || loading) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        onCancel();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [open, loading, onCancel]);
+
   if (!open) return null;
 
   const confirmClass =

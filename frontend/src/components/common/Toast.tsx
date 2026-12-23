@@ -1,5 +1,5 @@
 import { CheckCircle2, Info, X, XCircle } from 'lucide-react';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 
 export type ToastVariant = 'info' | 'success' | 'error';
 
@@ -16,11 +16,14 @@ interface ToastProps {
 }
 
 export function Toast({ toast, onClose, durationMs = 3500 }: ToastProps) {
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
     if (!toast) return;
-    const timer = window.setTimeout(onClose, durationMs);
+    const timer = window.setTimeout(() => onCloseRef.current(), durationMs);
     return () => window.clearTimeout(timer);
-  }, [toast, durationMs, onClose]);
+  }, [toast?.id, durationMs]);
 
   if (!toast) return null;
 

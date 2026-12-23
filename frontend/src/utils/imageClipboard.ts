@@ -1,13 +1,18 @@
 import { buildMediaProxyUrl } from '../api/posts';
 import type { PostAttachment } from '../types/post';
 
-const IMAGE_EXT_REGEX = /\.(png|jpe?g|webp|gif|bmp|avif)$/i;
+const IMAGE_EXT_REGEX = /\.(png|jpe?g|webp|gif|bmp|avif|svg)$/i;
+
+function stripQueryAndHash(raw: string): string {
+  return raw.split(/[?#]/, 1)[0] ?? raw;
+}
 
 export function isImageAttachment(attachment: PostAttachment): boolean {
   if (attachment.mime_type?.toLowerCase().startsWith('image/')) {
     return true;
   }
-  return IMAGE_EXT_REGEX.test(attachment.filename || attachment.url);
+  const candidate = stripQueryAndHash(attachment.filename || attachment.url || '');
+  return IMAGE_EXT_REGEX.test(candidate);
 }
 
 export function convertBlobToPng(blob: Blob): Promise<Blob> {
@@ -57,7 +62,11 @@ export async function copyImageToClipboard(
   sourceUrl: string,
   fetchImpl: typeof fetch = fetch,
 ): Promise<void> {
-  if (typeof navigator === 'undefined' || !navigator.clipboard?.write || typeof ClipboardItem === 'undefined') {
+  if (
+    typeof navigator === 'undefined' ||
+    !navigator.clipboard?.write ||
+    typeof ClipboardItem === 'undefined'
+  ) {
     throw new Error('Trình duyệt hiện tại không hỗ trợ copy ảnh trực tiếp vào Clipboard.');
   }
 
