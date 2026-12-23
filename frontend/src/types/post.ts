@@ -6,6 +6,13 @@ export interface PostAttachment {
   filename: string;
 }
 
+export interface PostDuplicateRef {
+  id: string;
+  authorName: string;
+  rawContent?: string;
+  createdAt: string;
+}
+
 export interface PostAlarm {
   id: string;
   postId: string;
@@ -16,13 +23,6 @@ export interface PostAlarm {
   timezone: string;
   isEnabled: boolean;
   lastTriggeredAt: string | null;
-}
-
-export interface PostDuplicateRef {
-  id: string;
-  authorName: string;
-  rawContent?: string;
-  createdAt: string;
 }
 
 export interface Post {
@@ -42,8 +42,24 @@ export interface Post {
   status: PostStatus;
   createdAt: string;
   postedAt: string | null;
-  alarm: PostAlarm | null;
-  duplicateOf: PostDuplicateRef | null;
+  alarm?: PostAlarm | null;
+  duplicateOf?: PostDuplicateRef | null;
+}
+
+export interface PostsListResponse {
+  items: Post[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+}
+
+export interface ListPostsParams {
+  page?: number;
+  limit?: number;
+  status?: PostStatus;
+  isDuplicate?: boolean;
+  search?: string;
 }
 
 export interface UpdatePostPayload {
@@ -60,4 +76,9 @@ export interface UpsertAlarmPayload {
   repeat_days?: number[];
   timezone?: string;
   is_enabled?: boolean;
+}
+
+export interface HealthResponse {
+  status: string;
+  timestamp: string;
 }
