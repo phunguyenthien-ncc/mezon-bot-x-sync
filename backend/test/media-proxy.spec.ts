@@ -131,4 +131,41 @@ describe('Media Proxy (MX-08)', () => {
     expect(headers['Content-Disposition']).toContain('attachment; filename="anh-dep.png"');
     expect(send).toHaveBeenCalledWith(media.buffer);
   });
+
+  it('auto-signs Mezon CDN URLs using channelId decoded from Hex folder and falls back across CDN hosts', async () => {
+    const bytes = Uint8Array.from([137, 80, 78, 71]);
+    const sig = '1999999999-fresh-sig';
+    const getCdnSignature = jest.fn().mockResolvedValue(sig);
+
+    const fetchImpl = jest.fn(async (url: string | URL | Request) => {
+      const target = String(url);
+      if (target === `https://cdn.komu.vn/1cc4b10198401000/photo.png?${sig}`) {
+        return {
+          status: 200,
+          ok: true,
+          headers: new Headers({
+            'content-type': 'image/png',
+            'content-length': String(bytes.byteLength),
+          }),
+          arrayBuffer: jest.fn().mockResolvedValue(bytes.buffer),
+        } as unknown as Response;
+      }
+      return {
+        status: 403,
+        ok: false,
+        headers: new Headers(),
+      } as unknown as Response;
+    }) as unknown as typeof fetch;
+
+    const service = new MediaService();
+    const media = await service.fetchMedia(
+      'https://cdn.mezon.ai/1cc4b10198401000/photo.png',
+      { lookup: publicLookup, fetchImpl, getCdnSignature },
+    );
+
+    expect(getCdnSignature).toHaveBeenCalledWith('2072976348904689664');
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(media.contentType).toBe('image/png');
+    expect(media.filename).toBe('photo.png');
+  });
 });
