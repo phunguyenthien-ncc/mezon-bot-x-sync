@@ -2,8 +2,10 @@ import { AlertTriangle, ArrowLeft, Calendar, Loader2, User } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { getPostById, updatePost, upsertPostAlarm } from '../api/posts';
+import { PostStatusActions } from '../components/actions/PostStatusActions';
 import { XWebIntentCard } from '../components/actions/XWebIntentCard';
 import { AlarmPanel } from '../components/alarm/AlarmPanel';
+import { Toast, type ToastMessage, type ToastVariant } from '../components/common/Toast';
 import { AttachmentsGrid } from '../components/preview/AttachmentsGrid';
 import { PreviewEditor } from '../components/preview/PreviewEditor';
 import { UrlAttachmentBox } from '../components/preview/UrlAttachmentBox';
@@ -33,6 +35,11 @@ export function PostDetailPage() {
   const [customUrl, setCustomUrl] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastMessage | null>(null);
+
+  const showToast = useCallback((text: string, variant: ToastVariant = 'info') => {
+    setToast({ id: Date.now(), text, variant });
+  }, []);
 
   useEffect(() => {
     if (!id) {
@@ -102,8 +109,35 @@ export function PostDetailPage() {
           alarm: savedAlarm,
         };
       });
+      showToast(
+        savedAlarm.isEnabled
+          ? `Đã bật báo thức lúc ${savedAlarm.alarmTime}.`
+          : 'Đã lưu và tắt báo thức.',
+        'success',
+      );
     },
-    [post],
+    [post, showToast],
+  );
+
+  const handleUpdateStatus = useCallback(
+    async (nextStatus: 'posted' | 'ignored') => {
+      if (!post) return;
+      try {
+        const updated = await updatePost(post.id, { status: nextStatus });
+        setPost(updated);
+        if (nextStatus === 'posted') {
+          showToast('Đã đánh dấu bài viết là Đã đăng (tự động tắt báo thức).', 'success');
+        } else {
+          showToast('Đã chuyển bài viết sang trạng thái Bỏ qua.', 'info');
+        }
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : 'Không thể cập nhật trạng thái bài viết.';
+        showToast(message, 'error');
+        throw err;
+      }
+    },
+    [post, showToast],
   );
 
   if (loading) {
@@ -192,7 +226,10 @@ export function PostDetailPage() {
             onSave={handleSaveUrl}
           />
 
-          <AttachmentsGrid attachments={post.attachments ?? []} />
+          <AttachmentsGrid
+            attachments={post.attachments ?? []}
+            onNotify={(msg) => showToast(msg, 'info')}
+          />
         </div>
 
         <div className="stack">
@@ -201,6 +238,7 @@ export function PostDetailPage() {
             includeUrl={includeUrl}
             customUrl={customUrl}
             attachmentCount={post.attachments?.length ?? 0}
+            onOpened={() => showToast('Đã mở khung soạn thảo X trong tab mới.', 'info')}
           />
 
           <AlarmPanel
@@ -209,8 +247,17 @@ export function PostDetailPage() {
             authorName={post.authorName}
             onSave={handleSaveAlarm}
           />
+
+          <PostStatusActions
+            status={post.status}
+            hasActiveAlarm={Boolean(post.alarm?.isEnabled)}
+            postedAt={post.postedAt}
+            onUpdateStatus={handleUpdateStatus}
+          />
         </div>
       </div>
+
+      <Toast toast={toast} onClose={() => setToast(null)} />
     </div>
   );
 }
