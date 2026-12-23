@@ -76,11 +76,14 @@ export class MezonBotService implements OnApplicationBootstrap, OnModuleDestroy 
 
     const rawContent = typeof event.content?.t === 'string' ? event.content.t.trim() : '';
     const attachments: PostAttachment[] = (event.attachments ?? [])
-      .filter((att): att is typeof att & { url: string } => Boolean(att.url))
+      .filter(
+        (att): att is typeof att & { url: string } =>
+          typeof att?.url === 'string' && att.url.trim().length > 0,
+      )
       .map((att) => ({
-        url: att.url,
-        mime_type: att.filetype ?? 'application/octet-stream',
-        filename: att.filename ?? 'attachment',
+        url: att.url.trim(),
+        mime_type: att.filetype?.trim() || 'application/octet-stream',
+        filename: att.filename?.trim() || 'attachment',
       }));
 
     // Ignore empty messages (no text and no attachments)
