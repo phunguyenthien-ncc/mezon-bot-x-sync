@@ -2,6 +2,7 @@ import { AlertTriangle, AlarmClock, ArrowLeft, Image as ImageIcon } from 'lucide
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { apiClient, buildMediaProxyUrl } from '../api/client';
+import { DownloadAllButton } from '../components/DownloadAllButton';
 import type { Post, PostStatus } from '../types/post';
 
 const STATUS_LABELS: Record<PostStatus, string> = {
@@ -16,6 +17,14 @@ export function PostPreviewPage() {
   const [post, setPost] = useState<Post | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const showToast = (message: string) => {
+    setToast(message);
+    window.setTimeout(() => {
+      setToast((current) => (current === message ? null : current));
+    }, 3000);
+  };
 
   useEffect(() => {
     if (!id) return;
@@ -112,6 +121,16 @@ export function PostPreviewPage() {
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600 }}>
                   <ImageIcon size={15} /> Đính kèm ({attachments.length})
                 </span>
+                <DownloadAllButton
+                  attachments={attachments}
+                  onComplete={({ succeeded, failed }) => {
+                    showToast(
+                      failed > 0
+                        ? `Đã tải ${succeeded}/${attachments.length} tệp (${failed} lỗi)`
+                        : `Đã tải xong ${succeeded} tệp đính kèm`,
+                    );
+                  }}
+                />
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: 10 }}>
                 {attachments.map((att, index) => (
@@ -167,6 +186,7 @@ export function PostPreviewPage() {
           </div>
         </aside>
       </div>
+      {toast && <div className="toast">{toast}</div>}
     </div>
   );
 }

@@ -12,6 +12,7 @@ import {
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { apiClient } from '../api/client';
+import { DownloadAllButton } from '../components/DownloadAllButton';
 import type { Post, PostStatus } from '../types/post';
 import { formatAlarmSchedule, formatDateTime, STATUS_LABELS } from '../utils/format';
 
@@ -41,6 +42,14 @@ export function DashboardPage() {
   const [totalPages, setTotalPages] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const showToast = (message: string) => {
+    setToast(message);
+    window.setTimeout(() => {
+      setToast((current) => (current === message ? null : current));
+    }, 3000);
+  };
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -286,7 +295,21 @@ export function DashboardPage() {
                     )}
                   </div>
 
-                  <span style={{ fontWeight: 500, color: 'var(--accent)' }}>Xem & Đăng →</span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <DownloadAllButton
+                      attachments={attachments}
+                      compact
+                      stopPropagation
+                      onComplete={({ succeeded, failed }) => {
+                        showToast(
+                          failed > 0
+                            ? `Đã tải ${succeeded}/${attachments.length} tệp (${failed} lỗi)`
+                            : `Đã tải xong ${succeeded} tệp đính kèm`,
+                        );
+                      }}
+                    />
+                    <span style={{ fontWeight: 500, color: 'var(--accent)' }}>Xem & Đăng →</span>
+                  </div>
                 </div>
               </article>
             );
@@ -319,6 +342,7 @@ export function DashboardPage() {
           </div>
         </div>
       )}
+      {toast && <div className="toast">{toast}</div>}
     </div>
   );
 }
