@@ -2,6 +2,7 @@ import { AlertTriangle, ArrowLeft, Calendar, Loader2, User } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { getPostById, updatePost } from '../api/posts';
+import { XWebIntentCard } from '../components/actions/XWebIntentCard';
 import { AttachmentsGrid } from '../components/preview/AttachmentsGrid';
 import { PreviewEditor } from '../components/preview/PreviewEditor';
 import { UrlAttachmentBox } from '../components/preview/UrlAttachmentBox';
@@ -172,12 +173,12 @@ export function PostDetailPage() {
         </div>
 
         <div className="stack">
-          <section className="card">
-            <h2 className="section-title">Thông tin bài viết</h2>
-            <p className="section-subtitle">
-              Mezon Message ID: <code>{post.mezonMessageId}</code>
-            </p>
-          </section>
+          <XWebIntentCard
+            text={finalContent}
+            includeUrl={includeUrl}
+            customUrl={customUrl}
+            attachmentCount={post.attachments?.length ?? 0}
+          />
         </div>
       </div>
     </div>
