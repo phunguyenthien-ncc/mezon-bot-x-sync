@@ -63,22 +63,24 @@ export function PostDetailPage() {
     };
   }, [id]);
 
+  const postId = post?.id;
+
   const handleSaveContent = useCallback(
     async (nextContent: string) => {
-      if (!post) return;
-      const updated = await updatePost(post.id, { final_content: nextContent });
+      if (!postId) return;
+      const updated = await updatePost(postId, { final_content: nextContent });
       setPost(updated);
     },
-    [post],
+    [postId],
   );
 
   const handleSaveUrl = useCallback(
     async (payload: { include_url: boolean; custom_url: string | null }) => {
-      if (!post) return;
-      const updated = await updatePost(post.id, payload);
+      if (!postId) return;
+      const updated = await updatePost(postId, payload);
       setPost(updated);
     },
-    [post],
+    [postId],
   );
 
   if (loading) {
@@ -158,6 +160,7 @@ export function PostDetailPage() {
           />
 
           <UrlAttachmentBox
+            key={`url-${post.id}`}
             includeUrl={includeUrl}
             customUrl={customUrl}
             onChange={({ includeUrl: nextInclude, customUrl: nextUrl }) => {
