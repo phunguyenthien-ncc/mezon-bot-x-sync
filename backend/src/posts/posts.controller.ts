@@ -1,9 +1,11 @@
 import {
   BadRequestException,
+  Body,
   Controller,
   Get,
   Param,
   ParseUUIDPipe,
+  Patch,
   Query,
 } from '@nestjs/common';
 import { PostStatus } from '@prisma/client';
@@ -15,6 +17,15 @@ const emptyToUndefined = (value: unknown): unknown => {
     return undefined;
   }
   return value;
+};
+
+const isValidHttpUrl = (value: string): boolean => {
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
 };
 
 const booleanQuerySchema = z.preprocess(
@@ -32,6 +43,27 @@ const listPostsQuerySchema = z.object({
   is_duplicate: booleanQuerySchema,
   search: z.preprocess(emptyToUndefined, z.string().trim().max(200).optional()),
 });
+
+const updatePostSchema = z
+  .object({
+    final_content: z.string().optional(),
+    include_url: z.boolean().optional(),
+    custom_url: z
+      .union([z.null(), z.string().trim().transform((value) => (value === '' ? null : value))])
+      .refine((value) => value === null || isValidHttpUrl(value), {
+        message: 'custom_url phải là URL http/https hợp lệ',
+      })
+      .optional(),
+    status: z.nativeEnum(PostStatus).optional(),
+  })
+  .refine(
+    (data) =>
+      data.final_content !== undefined ||
+      data.include_url !== undefined ||
+      data.custom_url !== undefined ||
+      data.status !== undefined,
+    { message: 'Cần cung cấp ít nhất một trường để cập nhật' },
+  );
 
 @Controller('api/posts')
 export class PostsController {
@@ -56,5 +88,15 @@ export class PostsController {
   @Get(':id')
   async getById(@Param('id', new ParseUUIDPipe()) id: string) {
     return this.postsService.getPostById(id);
+  }
+
+  @Patch(':id')
+  async update(@Param('id', new ParseUUIDPipe()) id: string, @Body() rawBody: unknown) {
+    const parsed = updatePostSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      throw new BadRequestException(parsed.error.flatten());
+    }
+
+    return this.postsService.updatePost(id, parsed.data);
   }
 }

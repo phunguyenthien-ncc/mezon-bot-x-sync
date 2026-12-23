@@ -72,4 +72,57 @@ describe('PostsController (MX-06)', () => {
       NotFoundException,
     );
   });
+
+  describe('PATCH /api/posts/:id (MX-07)', () => {
+    it('updates final_content, include_url, custom_url, and status', async () => {
+      const service = createMockService();
+      const postId = '11111111-1111-4111-8111-111111111111';
+      const updated = { id: postId, finalContent: 'Updated', status: PostStatus.posted };
+      service.updatePost.mockResolvedValue(updated);
+
+      const controller = new PostsController(service as unknown as PostsService);
+      const result = await controller.update(postId, {
+        final_content: 'Updated',
+        include_url: true,
+        custom_url: 'https://mezon.ai/blog/post-1',
+        status: 'posted',
+      });
+
+      expect(result).toBe(updated);
+      expect(service.updatePost).toHaveBeenCalledWith(postId, {
+        final_content: 'Updated',
+        include_url: true,
+        custom_url: 'https://mezon.ai/blog/post-1',
+        status: PostStatus.posted,
+      });
+    });
+
+    it('normalizes empty custom_url string to null', async () => {
+      const service = createMockService();
+      const postId = '11111111-1111-4111-8111-111111111111';
+      service.updatePost.mockResolvedValue({ id: postId, customUrl: null });
+
+      const controller = new PostsController(service as unknown as PostsService);
+      await controller.update(postId, { include_url: false, custom_url: '   ' });
+
+      expect(service.updatePost).toHaveBeenCalledWith(postId, {
+        include_url: false,
+        custom_url: null,
+      });
+    });
+
+    it('rejects empty body, invalid URL, or invalid status', async () => {
+      const service = createMockService();
+      const postId = '11111111-1111-4111-8111-111111111111';
+      const controller = new PostsController(service as unknown as PostsService);
+
+      await expect(controller.update(postId, {})).rejects.toThrow(BadRequestException);
+      await expect(
+        controller.update(postId, { custom_url: 'javascript:alert(1)' }),
+      ).rejects.toThrow(BadRequestException);
+      await expect(controller.update(postId, { status: 'archived' })).rejects.toThrow(
+        BadRequestException,
+      );
+    });
+  });
 });
