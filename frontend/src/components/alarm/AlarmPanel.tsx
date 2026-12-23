@@ -1,0 +1,288 @@
+import { AlarmClock, Bell, BellOff, Check, Loader2, Save, UserCheck } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import type { PostAlarm, UpsertAlarmPayload } from '../../types/post';
+
+const WEEKDAYS: Array<{ value: number; label: string }> = [
+  { value: 1, label: 'T2' },
+  { value: 2, label: 'T3' },
+  { value: 3, label: 'T4' },
+  { value: 4, label: 'T5' },
+  { value: 5, label: 'T6' },
+  { value: 6, label: 'T7' },
+  { value: 0, label: 'CN' },
+];
+
+type AlarmMode = 'once' | 'repeat';
+
+function getTodayDateString(): string {
+  const formatter = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  });
+  return formatter.format(new Date());
+}
+
+function normalizeDateOnly(value: string | null | undefined): string {
+  if (!value) return getTodayDateString();
+  return value.slice(0, 10);
+}
+
+interface AlarmPanelProps {
+  alarm: PostAlarm | null;
+  authorMezonId: string;
+  authorName: string;
+  onSave: (payload: UpsertAlarmPayload) => Promise<void>;
+  disabled?: boolean;
+}
+
+export function AlarmPanel({
+  alarm,
+  authorMezonId,
+  authorName,
+  onSave,
+  disabled = false,
+}: AlarmPanelProps) {
+  const initialRepeatDays = Array.isArray(alarm?.repeatDays) ? alarm.repeatDays : [];
+  const initialMode: AlarmMode = initialRepeatDays.length > 0 ? 'repeat' : 'once';
+
+  const [isEnabled, setIsEnabled] = useState<boolean>(alarm?.isEnabled ?? false);
+  const [alarmTime, setAlarmTime] = useState<string>(alarm?.alarmTime ?? '09:00');
+  const [mode, setMode] = useState<AlarmMode>(initialMode);
+  const [scheduledDate, setScheduledDate] = useState<string>(
+    normalizeDateOnly(alarm?.scheduledDate),
+  );
+  const [repeatDays, setRepeatDays] = useState<number[]>(initialRepeatDays);
+  const [targetUserId, setTargetUserId] = useState<string>(
+    alarm?.targetMezonUserId ?? authorMezonId,
+  );
+  const [saving, setSaving] = useState(false);
+  const [savedNotice, setSavedNotice] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!alarm) return;
+    const nextRepeat = Array.isArray(alarm.repeatDays) ? alarm.repeatDays : [];
+    setIsEnabled(alarm.isEnabled);
+    setAlarmTime(alarm.alarmTime);
+    setMode(nextRepeat.length > 0 ? 'repeat' : 'once');
+    setScheduledDate(normalizeDateOnly(alarm.scheduledDate));
+    setRepeatDays(nextRepeat);
+    setTargetUserId(alarm.targetMezonUserId || authorMezonId);
+  }, [alarm, authorMezonId]);
+
+  const toggleDay = (day: number) => {
+    setRepeatDays((prev) =>
+      prev.includes(day) ? prev.filter((d) => d !== day) : [...prev, day].sort((a, b) => a - b),
+    );
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    setSavedNotice(false);
+
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(alarmTime)) {
+      setErrorMsg('Giờ báo thức phải đúng định dạng HH:mm (vd: 09:30).');
+      return;
+    }
+
+    if (isEnabled && mode === 'once' && !scheduledDate) {
+      setErrorMsg('Vui lòng chọn ngày nhắc cho báo thức 1 lần.');
+      return;
+    }
+
+    if (isEnabled && mode === 'repeat' && repeatDays.length === 0) {
+      setErrorMsg('Vui lòng chọn ít nhất 1 thứ trong tuần (T2–CN) để lặp lại.');
+      return;
+    }
+
+    const payload: UpsertAlarmPayload = {
+      alarm_time: alarmTime,
+      scheduled_date: mode === 'once' ? scheduledDate : null,
+      repeat_days: mode === 'repeat' ? repeatDays : [],
+      target_mezon_user_id: targetUserId.trim() || authorMezonId,
+      timezone: 'Asia/Ho_Chi_Minh',
+      is_enabled: isEnabled,
+    };
+
+    try {
+      setSaving(true);
+      await onSave(payload);
+      setSavedNotice(true);
+      window.setTimeout(() => setSavedNotice(false), 2500);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Không thể lưu cài đặt báo thức.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <section className="card">
+      <form onSubmit={handleSubmit} className="alarm-form">
+        <div className="section-header" style={{ marginBottom: 4 }}>
+          <div>
+            <h2 className="section-title">
+              <AlarmClock size={16} style={{ verticalAlign: 'text-bottom', marginRight: 6 }} />
+              Báo thức nhắc lịch
+            </h2>
+            <p className="section-subtitle">
+              Bot sẽ tag người nhận trong Mezon kèm link mở thẳng trang này (giờ VN).
+            </p>
+          </div>
+
+          <label className="switch" title={isEnabled ? 'Đang bật báo thức' : 'Đang tắt báo thức'}>
+            <input
+              type="checkbox"
+              checked={isEnabled}
+              onChange={(e) => setIsEnabled(e.target.checked)}
+              disabled={disabled || saving}
+              aria-label="Bật hoặc tắt báo thức"
+            />
+            <span className="switch-slider" />
+          </label>
+        </div>
+
+        <div className="alarm-status-pill">
+          {isEnabled ? (
+            <span className="badge badge-scheduled">
+              <Bell size={12} /> Đang bật
+            </span>
+          ) : (
+            <span className="badge badge-ignored">
+              <BellOff size={12} /> Đang tắt
+            </span>
+          )}
+          <span className="text-muted" style={{ fontSize: 12 }}>
+            Múi giờ: Asia/Ho_Chi_Minh
+          </span>
+        </div>
+
+        <div className="form-field">
+          <label className="field-label" htmlFor="alarm-time-input">
+            Giờ nhắc (HH:mm)
+          </label>
+          <input
+            id="alarm-time-input"
+            type="time"
+            className="input"
+            value={alarmTime}
+            onChange={(e) => setAlarmTime(e.target.value)}
+            disabled={disabled || saving}
+            required
+          />
+        </div>
+
+        <div className="form-field">
+          <span className="field-label">Chế độ lặp lại</span>
+          <div className="segmented-control" role="radiogroup" aria-label="Chế độ báo thức">
+            <button
+              type="button"
+              className={`segmented-btn ${mode === 'once' ? 'active' : ''}`}
+              onClick={() => setMode('once')}
+              disabled={disabled || saving}
+            >
+              1 lần
+            </button>
+            <button
+              type="button"
+              className={`segmented-btn ${mode === 'repeat' ? 'active' : ''}`}
+              onClick={() => setMode('repeat')}
+              disabled={disabled || saving}
+            >
+              Lặp theo thứ (T2–CN)
+            </button>
+          </div>
+        </div>
+
+        {mode === 'once' ? (
+          <div className="form-field">
+            <label className="field-label" htmlFor="alarm-date-input">
+              Ngày nhắc
+            </label>
+            <input
+              id="alarm-date-input"
+              type="date"
+              className="input"
+              value={scheduledDate}
+              onChange={(e) => setScheduledDate(e.target.value)}
+              disabled={disabled || saving}
+            />
+          </div>
+        ) : (
+          <div className="form-field">
+            <span className="field-label">Chọn các thứ lặp lại</span>
+            <div className="weekday-grid">
+              {WEEKDAYS.map((day) => {
+                const selected = repeatDays.includes(day.value);
+                return (
+                  <button
+                    key={day.value}
+                    type="button"
+                    className={`weekday-chip ${selected ? 'selected' : ''}`}
+                    onClick={() => toggleDay(day.value)}
+                    disabled={disabled || saving}
+                    aria-pressed={selected}
+                  >
+                    {day.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        <div className="form-field">
+          <div className="field-label-row">
+            <label className="field-label" htmlFor="alarm-target-user">
+              <UserCheck size={13} style={{ verticalAlign: 'text-bottom', marginRight: 4 }} />
+              Người được tag (Mezon User ID)
+            </label>
+            {targetUserId !== authorMezonId && (
+              <button
+                type="button"
+                className="link-btn"
+                onClick={() => setTargetUserId(authorMezonId)}
+              >
+                Mặc định ({authorName})
+              </button>
+            )}
+          </div>
+          <input
+            id="alarm-target-user"
+            type="text"
+            className="input"
+            value={targetUserId}
+            onChange={(e) => setTargetUserId(e.target.value)}
+            placeholder={authorMezonId}
+            disabled={disabled || saving}
+          />
+          <p className="field-hint text-muted">
+            Mặc định là người đăng bài: <strong>{authorName}</strong> (<code>{authorMezonId}</code>)
+          </p>
+        </div>
+
+        {errorMsg && (
+          <div className="alert alert-danger" style={{ marginTop: 0 }} role="alert">
+            <span>{errorMsg}</span>
+          </div>
+        )}
+
+        <div className="alarm-footer">
+          <button type="submit" className="btn btn-accent btn-full" disabled={disabled || saving}>
+            {saving ? (
+              <Loader2 size={15} className="spin" />
+            ) : savedNotice ? (
+              <Check size={15} />
+            ) : (
+              <Save size={15} />
+            )}
+            {saving ? 'Đang lưu báo thức...' : savedNotice ? 'Đã lưu báo thức' : 'Lưu báo thức'}
+          </button>
+        </div>
+      </form>
+    </section>
+  );
+}

@@ -1,12 +1,13 @@
 import { AlertTriangle, ArrowLeft, Calendar, Loader2, User } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { getPostById, updatePost } from '../api/posts';
+import { getPostById, updatePost, upsertPostAlarm } from '../api/posts';
 import { XWebIntentCard } from '../components/actions/XWebIntentCard';
+import { AlarmPanel } from '../components/alarm/AlarmPanel';
 import { AttachmentsGrid } from '../components/preview/AttachmentsGrid';
 import { PreviewEditor } from '../components/preview/PreviewEditor';
 import { UrlAttachmentBox } from '../components/preview/UrlAttachmentBox';
-import type { Post, PostStatus } from '../types/post';
+import type { Post, PostStatus, UpsertAlarmPayload } from '../types/post';
 
 const STATUS_LABEL: Record<PostStatus, string> = {
   pending: 'Chờ đăng',
@@ -79,6 +80,28 @@ export function PostDetailPage() {
       if (!post) return;
       const updated = await updatePost(post.id, payload);
       setPost(updated);
+    },
+    [post],
+  );
+
+  const handleSaveAlarm = useCallback(
+    async (payload: UpsertAlarmPayload) => {
+      if (!post) return;
+      const savedAlarm = await upsertPostAlarm(post.id, payload);
+      setPost((prev) => {
+        if (!prev) return prev;
+        let nextStatus = prev.status;
+        if (savedAlarm.isEnabled && prev.status === 'pending') {
+          nextStatus = 'scheduled';
+        } else if (!savedAlarm.isEnabled && prev.status === 'scheduled') {
+          nextStatus = 'pending';
+        }
+        return {
+          ...prev,
+          status: nextStatus,
+          alarm: savedAlarm,
+        };
+      });
     },
     [post],
   );
@@ -178,6 +201,13 @@ export function PostDetailPage() {
             includeUrl={includeUrl}
             customUrl={customUrl}
             attachmentCount={post.attachments?.length ?? 0}
+          />
+
+          <AlarmPanel
+            alarm={post.alarm}
+            authorMezonId={post.authorMezonId}
+            authorName={post.authorName}
+            onSave={handleSaveAlarm}
           />
         </div>
       </div>
