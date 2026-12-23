@@ -24,7 +24,7 @@ export interface AppConfig {
   llm: LlmConfig | null;
 }
 
-const mezonId = z.string().regex(/^\d{15,20}$/, 'phải là ID dạng số của Mezon');
+const mezonId = z.string().regex(/^\d{15,20}$/, 'must be a numeric Mezon ID');
 const mezonIdList = z
   .string()
   .transform((value) => value.split(/[\s,]+/).filter(Boolean))
@@ -32,9 +32,12 @@ const mezonIdList = z
 
 const envSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(3001),
-  APP_PUBLIC_URL: z.string().url('phải là URL').default('http://localhost:5173'),
+  APP_PUBLIC_URL: z.string().url('must be a valid URL').default('http://localhost:5173'),
   CORS_ORIGIN: z.string().default('http://localhost:5173'),
-  TIMEZONE: z.string().refine(isTimezone, 'không phải múi giờ hợp lệ').default('Asia/Ho_Chi_Minh'),
+  TIMEZONE: z
+    .string()
+    .refine(isTimezone, 'must be a valid IANA timezone')
+    .default('Asia/Ho_Chi_Minh'),
   DATABASE_URL: z
     .string()
     .min(1)
@@ -42,9 +45,9 @@ const envSchema = z.object({
   MEZON_BOT_ID: mezonId.optional(),
   MEZON_TOKEN: z.string().default(''),
   MEZON_HOST: z.string().default('gw.mezon.ai'),
-  MEZON_PORT: z.string().regex(/^\d+$/, 'phải là số').default('443'),
+  MEZON_PORT: z.string().regex(/^\d+$/, 'must be numeric').default('443'),
   MEZON_LISTEN_CHANNEL_IDS: mezonIdList.optional(),
-  LLM_BASE_URL: z.string().url('phải là URL').optional(),
+  LLM_BASE_URL: z.string().url('must be a valid URL').optional(),
   LLM_API_KEY: z.string().optional(),
   LLM_MODEL: z.string().optional(),
 });
@@ -63,7 +66,7 @@ export function loadAppConfig(env: NodeJS.ProcessEnv): AppConfig {
     const problems = result.error.issues.map(
       (issue) => `${issue.path.join('.')}: ${issue.message}`,
     );
-    throw new Error(`Biến môi trường chưa hợp lệ:\n- ${problems.join('\n- ')}`);
+    throw new Error(`Invalid environment variables:\n- ${problems.join('\n- ')}`);
   }
 
   const values = result.data;
@@ -91,7 +94,7 @@ function readLlmConfig(values: EnvValues): LlmConfig | null {
     return { baseUrl: baseUrl.replace(/(?:\/v1)?\/*$/, ''), apiKey, model };
   }
   if (baseUrl || apiKey || model) {
-    throw new Error('LLM_BASE_URL, LLM_API_KEY và LLM_MODEL phải điền đủ cả ba hoặc để trống');
+    throw new Error('LLM_BASE_URL, LLM_API_KEY, and LLM_MODEL must all be set or all left empty');
   }
   return null;
 }
