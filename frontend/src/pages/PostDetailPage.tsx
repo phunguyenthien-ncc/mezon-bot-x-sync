@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { getPostById, updatePost } from '../api/posts';
 import { PreviewEditor } from '../components/preview/PreviewEditor';
+import { UrlAttachmentBox } from '../components/preview/UrlAttachmentBox';
 import type { Post, PostStatus } from '../types/post';
 
 const STATUS_LABEL: Record<PostStatus, string> = {
@@ -25,6 +26,8 @@ export function PostDetailPage() {
   const { id } = useParams<{ id: string }>();
   const [post, setPost] = useState<Post | null>(null);
   const [finalContent, setFinalContent] = useState('');
+  const [includeUrl, setIncludeUrl] = useState(false);
+  const [customUrl, setCustomUrl] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -44,6 +47,8 @@ export function PostDetailPage() {
         if (cancelled) return;
         setPost(data);
         setFinalContent(data.finalContent);
+        setIncludeUrl(data.includeUrl);
+        setCustomUrl(data.customUrl ?? '');
       })
       .catch((err) => {
         if (cancelled) return;
@@ -62,6 +67,15 @@ export function PostDetailPage() {
     async (nextContent: string) => {
       if (!post) return;
       const updated = await updatePost(post.id, { final_content: nextContent });
+      setPost(updated);
+    },
+    [post],
+  );
+
+  const handleSaveUrl = useCallback(
+    async (payload: { include_url: boolean; custom_url: string | null }) => {
+      if (!post) return;
+      const updated = await updatePost(post.id, payload);
       setPost(updated);
     },
     [post],
@@ -141,6 +155,16 @@ export function PostDetailPage() {
             rawContent={post.rawContent}
             onChange={setFinalContent}
             onSave={handleSaveContent}
+          />
+
+          <UrlAttachmentBox
+            includeUrl={includeUrl}
+            customUrl={customUrl}
+            onChange={({ includeUrl: nextInclude, customUrl: nextUrl }) => {
+              setIncludeUrl(nextInclude);
+              setCustomUrl(nextUrl);
+            }}
+            onSave={handleSaveUrl}
           />
         </div>
 
