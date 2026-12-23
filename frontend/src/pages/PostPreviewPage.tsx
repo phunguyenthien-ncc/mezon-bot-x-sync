@@ -1,0 +1,172 @@
+import { AlertTriangle, AlarmClock, ArrowLeft, Image as ImageIcon } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import { apiClient, buildMediaProxyUrl } from '../api/client';
+import type { Post, PostStatus } from '../types/post';
+
+const STATUS_LABELS: Record<PostStatus, string> = {
+  pending: 'Chờ đăng',
+  scheduled: 'Đã hẹn giờ',
+  posted: 'Đã đăng',
+  ignored: 'Bỏ qua',
+};
+
+export function PostPreviewPage() {
+  const { id } = useParams<{ id: string }>();
+  const [post, setPost] = useState<Post | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!id) return;
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+
+    apiClient
+      .getPost(id)
+      .then((data) => {
+        if (!cancelled) setPost(data);
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : 'Không tải được chi tiết bài viết');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [id]);
+
+  if (loading) {
+    return (
+      <div className="card" style={{ color: 'var(--text-muted)' }}>
+        Đang tải chi tiết bài viết...
+      </div>
+    );
+  }
+
+  if (error || !post) {
+    return (
+      <div className="card">
+        <p style={{ color: 'var(--danger)', marginTop: 0 }}>
+          {error ?? 'Không tìm thấy bài viết.'}
+        </p>
+        <Link to="/" className="btn">
+          <ArrowLeft size={16} /> Quay lại Dashboard
+        </Link>
+      </div>
+    );
+  }
+
+  const attachments = Array.isArray(post.attachments) ? post.attachments : [];
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <h1 style={{ margin: 0, fontSize: 20 }}>Preview bài viết</h1>
+          <span className={`badge badge-${post.status}`}>{STATUS_LABELS[post.status]}</span>
+          {post.isDuplicate && (
+            <span className="badge badge-duplicate">
+              <AlertTriangle size={12} /> Nghi trùng lặp
+            </span>
+          )}
+        </div>
+        <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>
+          Tác giả: <strong>{post.authorName}</strong>
+        </span>
+      </div>
+
+      <div className="grid-two">
+        <section className="card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div>
+            <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>Nội dung (final_content)</div>
+            <div
+              style={{
+                whiteSpace: 'pre-wrap',
+                background: 'var(--surface-muted)',
+                padding: 12,
+                borderRadius: 8,
+                fontSize: 14,
+              }}
+            >
+              {post.finalContent || post.rawContent || '(Không có nội dung văn bản)'}
+            </div>
+          </div>
+
+          {attachments.length > 0 && (
+            <div>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  marginBottom: 8,
+                }}
+              >
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600 }}>
+                  <ImageIcon size={15} /> Đính kèm ({attachments.length})
+                </span>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: 10 }}>
+                {attachments.map((att, index) => (
+                  <div
+                    key={`${att.url}-${index}`}
+                    style={{
+                      border: '1px solid var(--border)',
+                      borderRadius: 8,
+                      overflow: 'hidden',
+                      background: 'var(--surface-muted)',
+                    }}
+                  >
+                    <img
+                      src={buildMediaProxyUrl(att.url)}
+                      alt={att.filename}
+                      style={{ width: '100%', height: 110, objectFit: 'cover', display: 'block' }}
+                      loading="lazy"
+                    />
+                    <div
+                      style={{
+                        padding: '6px 8px',
+                        fontSize: 12,
+                        color: 'var(--text-muted)',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                      title={att.filename}
+                    >
+                      {att.filename}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </section>
+
+        <aside className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600, fontSize: 15 }}>
+            <AlarmClock size={16} /> Thông tin lịch hẹn & Thao tác
+          </div>
+          {post.alarm ? (
+            <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>
+              Giờ báo thức: <strong>{post.alarm.alarmTime}</strong> ({post.alarm.timezone}) —{' '}
+              {post.alarm.isEnabled ? 'Đang bật' : 'Đang tắt'}
+            </div>
+          ) : (
+            <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>Chưa thiết lập báo thức.</div>
+          )}
+          <div style={{ fontSize: 12, color: 'var(--text-muted)', borderTop: '1px solid var(--border)', paddingTop: 10 }}>
+            Khu vực Editor 280 ký tự, Checkbox URL, Copy Image, X Web Intent và Alarm UI sẽ được tích hợp ở các task Preview (MX-14 → MX-19).
+          </div>
+        </aside>
+      </div>
+    </div>
+  );
+}
