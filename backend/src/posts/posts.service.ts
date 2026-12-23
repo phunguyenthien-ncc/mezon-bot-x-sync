@@ -63,7 +63,7 @@ export class PostsService {
         },
       });
       this.logger.log(
-        `Đã lưu bài viết ${post.id} (mezon_message_id=${post.mezonMessageId}, duplicate=${post.isDuplicate})`,
+        `Saved post ${post.id} (mezon_message_id=${post.mezonMessageId}, duplicate=${post.isDuplicate})`,
       );
       return { post, created: true };
     } catch (error) {

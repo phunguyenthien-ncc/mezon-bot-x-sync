@@ -17,7 +17,7 @@ async function bootstrap(): Promise<void> {
   app.enableShutdownHooks();
 
   await app.listen(config.port);
-  Logger.log(`Mezon -> X Sync Backend đang chạy tại http://localhost:${config.port}`, 'Bootstrap');
+  Logger.log(`Mezon -> X Sync Backend listening on http://localhost:${config.port}`, 'Bootstrap');
 }
 
 bootstrap().catch((error: unknown) => {

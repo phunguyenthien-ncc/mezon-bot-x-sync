@@ -32,7 +32,9 @@ export class MezonBotService implements OnApplicationBootstrap, OnModuleDestroy 
 
   onApplicationBootstrap(): void {
     if (!this.config.mezon.botId || !this.config.mezon.token) {
-      this.logger.warn('Chưa cấu hình MEZON_BOT_ID / MEZON_TOKEN; bỏ qua kết nối Mezon WebSocket.');
+      this.logger.warn(
+        'MEZON_BOT_ID / MEZON_TOKEN not configured; skipping Mezon WebSocket connection.',
+      );
       return;
     }
     void this.connect();
@@ -42,9 +44,9 @@ export class MezonBotService implements OnApplicationBootstrap, OnModuleDestroy 
     try {
       this.client?.closeSocket();
       this.isConnected = false;
-      this.logger.log('Đã ngắt kết nối Mezon');
+      this.logger.log('Disconnected from Mezon');
     } catch (error) {
-      this.logger.warn(`Đóng kết nối Mezon chưa trọn vẹn: ${describeError(error)}`);
+      this.logger.warn(`Mezon disconnect did not complete cleanly: ${describeError(error)}`);
     }
   }
 
@@ -60,9 +62,9 @@ export class MezonBotService implements OnApplicationBootstrap, OnModuleDestroy 
     try {
       await client.login();
       this.isConnected = true;
-      this.logger.log('Đã kết nối Mezon Bot và bắt đầu lắng nghe tin nhắn mới');
+      this.logger.log('Connected to Mezon Bot and listening for new channel messages');
     } catch (error) {
-      this.logger.error(`Không thể kết nối Mezon Bot: ${describeError(error)}`);
+      this.logger.error(`Failed to connect Mezon Bot: ${describeError(error)}`);
     }
   }
 
@@ -99,13 +101,15 @@ export class MezonBotService implements OnApplicationBootstrap, OnModuleDestroy 
         attachments,
       });
     } catch (error) {
-      this.logger.error(`Lỗi lưu tin nhắn Mezon ${mezonMessageId}: ${describeError(error)}`);
+      this.logger.error(`Failed to save Mezon message ${mezonMessageId}: ${describeError(error)}`);
     }
   }
 
   async sendAlarmReminder(payload: AlarmReminderPayload): Promise<boolean> {
     if (!this.client || !this.isConnected) {
-      this.logger.warn(`Mezon chưa kết nối, không thể gửi nhắc lịch cho bài ${payload.postId}`);
+      this.logger.warn(
+        `Mezon is not connected; cannot send alarm reminder for post ${payload.postId}`,
+      );
       return false;
     }
 
@@ -133,12 +137,12 @@ export class MezonBotService implements OnApplicationBootstrap, OnModuleDestroy 
       const channel = await this.client.channels.fetch(payload.channelId);
       await channel.send({ t: text }, mentions);
       this.logger.log(
-        `Đã gửi nhắc lịch Mezon tới ${payload.targetMezonUserId} cho bài ${payload.postId}`,
+        `Sent Mezon alarm reminder to ${payload.targetMezonUserId} for post ${payload.postId}`,
       );
       return true;
     } catch (error) {
       this.logger.error(
-        `Gửi nhắc lịch Mezon thất bại (post=${payload.postId}): ${describeError(error)}`,
+        `Failed to send Mezon alarm reminder (post=${payload.postId}): ${describeError(error)}`,
       );
       return false;
     }
