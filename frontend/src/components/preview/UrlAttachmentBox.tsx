@@ -9,7 +9,7 @@ interface UrlAttachmentBoxProps {
   disabled?: boolean;
 }
 
-function isValidHttpUrl(value: string): boolean {
+export function isValidHttpUrl(value: string): boolean {
   if (!value.trim()) return true;
   try {
     const parsed = new URL(value.trim());
@@ -29,6 +29,7 @@ export function UrlAttachmentBox({
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const debounceRef = useRef<number | null>(null);
+  const saveSeqRef = useRef(0);
 
   useEffect(() => {
     return () => {
@@ -39,17 +40,27 @@ export function UrlAttachmentBox({
   }, []);
 
   const persist = async (nextInclude: boolean, nextUrl: string) => {
+    const trimmed = nextUrl.trim();
+    if (trimmed && !isValidHttpUrl(trimmed)) {
+      return;
+    }
+
+    const seq = ++saveSeqRef.current;
     try {
       setSaveState('saving');
       setErrorMsg(null);
       await onSave({
         include_url: nextInclude,
-        custom_url: nextUrl.trim() ? nextUrl.trim() : null,
+        custom_url: trimmed ? trimmed : null,
       });
-      setSaveState('saved');
+      if (seq === saveSeqRef.current) {
+        setSaveState('saved');
+      }
     } catch (err) {
-      setSaveState('error');
-      setErrorMsg(err instanceof Error ? err.message : 'Không thể lưu cấu hình URL');
+      if (seq === saveSeqRef.current) {
+        setSaveState('error');
+        setErrorMsg(err instanceof Error ? err.message : 'Không thể lưu cấu hình URL');
+      }
     }
   };
 
@@ -59,13 +70,18 @@ export function UrlAttachmentBox({
       window.clearTimeout(debounceRef.current);
       debounceRef.current = null;
     }
-    void persist(checked, customUrl);
+    const safeUrl = isValidHttpUrl(customUrl) ? customUrl : '';
+    void persist(checked, safeUrl);
   };
 
   const handleUrlChange = (nextUrl: string) => {
     onChange({ includeUrl, customUrl: nextUrl });
     if (debounceRef.current !== null) {
       window.clearTimeout(debounceRef.current);
+    }
+    if (nextUrl.trim() && !isValidHttpUrl(nextUrl)) {
+      setSaveState('idle');
+      return;
     }
     debounceRef.current = window.setTimeout(() => {
       void persist(includeUrl, nextUrl);
@@ -130,7 +146,8 @@ export function UrlAttachmentBox({
           </div>
           {!urlValid && (
             <p className="field-hint text-danger">
-              URL nên bắt đầu bằng <code>http://</code> hoặc <code>https://</code>.
+              URL phải bắt đầu bằng <code>http://</code> hoặc <code>https://</code> (chưa tự động
+              lưu khi URL chưa hợp lệ).
             </p>
           )}
           {urlValid && (

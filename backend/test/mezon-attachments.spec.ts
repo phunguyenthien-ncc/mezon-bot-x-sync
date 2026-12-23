@@ -16,6 +16,7 @@ describe('MezonBotService attachments extraction (MX-05)', () => {
       host: 'gw.mezon.ai',
       port: '443',
       listenChannelIds: ['111111111111111111'],
+      commandPrefix: '!post',
     },
     llm: null,
   };
@@ -30,7 +31,7 @@ describe('MezonBotService attachments extraction (MX-05)', () => {
       channel_id: '111111111111111111',
       sender_id: '222222222222222222',
       display_name: 'Phu',
-      content: { t: '   ' },
+      content: { t: '!post' },
       attachments: [
         { url: 'https://cdn.mezon.ai/a.png', filetype: 'image/png', filename: 'a.png' },
         { url: '  https://cdn.mezon.ai/b.jpg  ', filetype: '', filename: '  ' },
