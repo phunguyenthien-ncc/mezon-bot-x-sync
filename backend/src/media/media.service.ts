@@ -2,11 +2,18 @@ import {
   BadGatewayException,
   BadRequestException,
   Injectable,
+  Optional,
   PayloadTooLargeException,
 } from '@nestjs/common';
 import { lookup as dnsLookup } from 'dns/promises';
 import { isIP } from 'net';
 import { basename } from 'path';
+import {
+  appendCdnSignature,
+  extractChannelIdFromMezonCdnUrl,
+  isMezonCdnHost,
+} from '../mezon/attachment-url';
+import { MezonBotService } from '../mezon/mezon-bot.service';
 
 export const MAX_MEDIA_BYTES = 20 * 1024 * 1024; // 20 MB
 const FETCH_TIMEOUT_MS = 15_000;
@@ -107,19 +114,124 @@ export class MediaService {
   private readonly lookupFn: DnsLookupFn;
   private readonly fetchFn: typeof fetch;
 
-  constructor() {
+  constructor(@Optional() private readonly mezonBotService?: MezonBotService) {
     this.lookupFn = (hostname) => dnsLookup(hostname, { all: true });
     this.fetchFn = fetch;
   }
 
   async fetchMedia(
     rawUrl: string,
-    deps?: { lookup?: DnsLookupFn; fetchImpl?: typeof fetch },
+    deps?: {
+      lookup?: DnsLookupFn;
+      fetchImpl?: typeof fetch;
+      getCdnSignature?: (channelId: string) => Promise<string | null>;
+    },
   ): Promise<ProxiedMedia> {
     const lookup = deps?.lookup ?? this.lookupFn;
     const fetchImpl = deps?.fetchImpl ?? this.fetchFn;
+    const getCdnSignature =
+      deps?.getCdnSignature ??
+      (this.mezonBotService
+        ? (channelId: string) => this.mezonBotService!.getCdnSignature(channelId)
+        : undefined);
 
-    let currentUrl = validateProxyUrl(rawUrl);
+    const validatedInitial = validateProxyUrl(rawUrl);
+    const candidateUrls = await this.buildFetchCandidates(validatedInitial, getCdnSignature);
+
+    let lastResponse: Response | null = null;
+    let finalUrl = validatedInitial;
+
+    for (let idx = 0; idx < candidateUrls.length; idx += 1) {
+      const attempt = await this.fetchSingleCandidate(candidateUrls[idx], lookup, fetchImpl);
+      lastResponse = attempt.response;
+      finalUrl = attempt.finalUrl;
+
+      if (attempt.response && attempt.response.ok) {
+        break;
+      }
+
+      const status = attempt.response?.status ?? 0;
+      const retryableFallback = status === 401 || status === 403 || status === 404 || status >= 500;
+      if (!retryableFallback || idx === candidateUrls.length - 1) {
+        break;
+      }
+    }
+
+    if (!lastResponse || !lastResponse.ok) {
+      throw new BadGatewayException(
+        `Nguồn media trả về lỗi HTTP ${lastResponse?.status ?? 'unknown'}`,
+      );
+    }
+
+    const declaredLength = Number(lastResponse.headers.get('content-length') ?? '0');
+    if (Number.isFinite(declaredLength) && declaredLength > MAX_MEDIA_BYTES) {
+      throw new PayloadTooLargeException('Kích thước file vượt quá giới hạn 20MB');
+    }
+
+    const arrayBuffer = await lastResponse.arrayBuffer();
+    if (arrayBuffer.byteLength > MAX_MEDIA_BYTES) {
+      throw new PayloadTooLargeException('Kích thước file vượt quá giới hạn 20MB');
+    }
+
+    const contentType =
+      lastResponse.headers.get('content-type')?.split(';')[0]?.trim() || 'application/octet-stream';
+    const pathName = basename(finalUrl.pathname || '') || 'attachment';
+
+    return {
+      buffer: Buffer.from(arrayBuffer),
+      contentType,
+      filename: sanitizeFilename(decodeURIComponentSafe(pathName)),
+    };
+  }
+
+  private async buildFetchCandidates(
+    parsed: URL,
+    getCdnSignature?: (channelId: string) => Promise<string | null>,
+  ): Promise<URL[]> {
+    const initialStr = parsed.toString();
+    if (!isMezonCdnHost(parsed.hostname)) {
+      return [parsed];
+    }
+
+    let freshSignature: string | null = null;
+    if (getCdnSignature) {
+      const channelId = extractChannelIdFromMezonCdnUrl(initialStr);
+      if (channelId) {
+        try {
+          freshSignature = await getCdnSignature(channelId);
+        } catch {
+          freshSignature = null;
+        }
+      }
+    }
+
+    const signedPrimary = freshSignature ? appendCdnSignature(initialStr, freshSignature) : initialStr;
+    const candidates: URL[] = [validateProxyUrl(signedPrimary)];
+
+    // Fallback across Mezon's dual CDN hosts (cdn.mezon.ai <-> cdn.komu.vn) keeping ?signature
+    const primaryUrl = candidates[0];
+    const altHost =
+      primaryUrl.hostname.toLowerCase() === 'cdn.mezon.ai'
+        ? 'cdn.komu.vn'
+        : primaryUrl.hostname.toLowerCase() === 'cdn.komu.vn'
+          ? 'cdn.mezon.ai'
+          : null;
+
+    if (altHost) {
+      const altUrl = new URL(primaryUrl.toString());
+      altUrl.hostname = altHost;
+      candidates.push(validateProxyUrl(altUrl.toString()));
+    }
+
+    return candidates;
+  }
+
+  private async fetchSingleCandidate(
+    startUrl: URL,
+    lookup: DnsLookupFn,
+    fetchImpl: typeof fetch,
+  ): Promise<{ response: Response | null; finalUrl: URL }> {
+    let currentUrl = startUrl;
     let response: Response | null = null;
 
     for (let redirectCount = 0; redirectCount <= MAX_REDIRECTS; redirectCount += 1) {
@@ -150,31 +262,7 @@ export class MediaService {
       break;
     }
 
-    if (!response || !response.ok) {
-      throw new BadGatewayException(
-        `Nguồn media trả về lỗi HTTP ${response?.status ?? 'unknown'}`,
-      );
-    }
-
-    const declaredLength = Number(response.headers.get('content-length') ?? '0');
-    if (Number.isFinite(declaredLength) && declaredLength > MAX_MEDIA_BYTES) {
-      throw new PayloadTooLargeException('Kích thước file vượt quá giới hạn 20MB');
-    }
-
-    const arrayBuffer = await response.arrayBuffer();
-    if (arrayBuffer.byteLength > MAX_MEDIA_BYTES) {
-      throw new PayloadTooLargeException('Kích thước file vượt quá giới hạn 20MB');
-    }
-
-    const contentType =
-      response.headers.get('content-type')?.split(';')[0]?.trim() || 'application/octet-stream';
-    const pathName = basename(currentUrl.pathname || '') || 'attachment';
-
-    return {
-      buffer: Buffer.from(arrayBuffer),
-      contentType,
-      filename: sanitizeFilename(decodeURIComponentSafe(pathName)),
-    };
+    return { response, finalUrl: currentUrl };
   }
 
   private async assertPublicHost(hostname: string, lookup: DnsLookupFn): Promise<void> {
