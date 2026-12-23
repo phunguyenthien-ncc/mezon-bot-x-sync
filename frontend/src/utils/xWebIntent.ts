@@ -13,7 +13,7 @@ export function buildXWebIntentUrl({
 }: BuildXWebIntentOptions): string {
   const params = new URLSearchParams();
 
-  if (text.length > 0) {
+  if (text.trim().length > 0) {
     params.set('text', text);
   }
 
