@@ -16,6 +16,7 @@ const baseConfig: AppConfig = {
     host: 'gw.mezon.ai',
     port: '443',
     listenChannelIds: ['channel-1'],
+    commandPrefix: '!post',
   },
   llm: null,
 };
