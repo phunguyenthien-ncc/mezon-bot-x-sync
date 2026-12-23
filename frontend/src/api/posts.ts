@@ -1,4 +1,15 @@
-import type { Post, PostAlarm, UpdatePostPayload, UpsertAlarmPayload } from '../types/post';
+import type {
+  Post,
+  PostAlarm,
+  PostsListResponse,
+  UpdatePostPayload,
+  UpsertAlarmPayload,
+} from '../types/post';
+
+export interface MezonUserOption {
+  id: string;
+  name: string;
+}
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? '';
 
@@ -66,4 +77,21 @@ export function upsertPostAlarm(id: string, payload: UpsertAlarmPayload): Promis
 export function buildMediaProxyUrl(sourceUrl: string): string {
   const params = new URLSearchParams({ url: sourceUrl });
   return `${API_BASE}/api/media/proxy?${params.toString()}`;
+}
+
+export async function getKnownMezonUsers(): Promise<MezonUserOption[]> {
+  try {
+    const res = await requestJson<PostsListResponse>('/api/posts?limit=100');
+    const byId = new Map<string, string>();
+    for (const item of res.items ?? []) {
+      if (item.authorMezonId && !byId.has(item.authorMezonId)) {
+        byId.set(item.authorMezonId, item.authorName || item.authorMezonId);
+      }
+    }
+    return Array.from(byId.entries())
+      .map(([id, name]) => ({ id, name }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'vi'));
+  } catch {
+    return [];
+  }
 }

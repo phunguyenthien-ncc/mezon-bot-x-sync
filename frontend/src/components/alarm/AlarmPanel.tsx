@@ -1,6 +1,9 @@
 import { AlarmClock, Bell, BellOff, Check, Loader2, Save, UserCheck } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { getKnownMezonUsers, type MezonUserOption } from '../../api/posts';
 import type { PostAlarm, UpsertAlarmPayload } from '../../types/post';
+
+const CUSTOM_USER_OPTION = '__custom__';
 
 const WEEKDAYS: Array<{ value: number; label: string }> = [
   { value: 1, label: 'T2' },
@@ -57,10 +60,38 @@ export function AlarmPanel({
   const [targetUserId, setTargetUserId] = useState<string>(
     alarm?.targetMezonUserId ?? authorMezonId,
   );
+  const [knownUsers, setKnownUsers] = useState<MezonUserOption[]>([]);
+  const [useCustomUserId, setUseCustomUserId] = useState<boolean>(false);
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const savedTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    getKnownMezonUsers().then((users) => {
+      if (!cancelled) {
+        setKnownUsers(users);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const userOptions = useMemo<MezonUserOption[]>(() => {
+    const byId = new Map<string, string>();
+    byId.set(authorMezonId, authorName);
+    for (const user of knownUsers) {
+      if (!byId.has(user.id)) {
+        byId.set(user.id, user.name);
+      }
+    }
+    return Array.from(byId.entries()).map(([id, name]) => ({ id, name }));
+  }, [authorMezonId, authorName, knownUsers]);
+
+  const isTargetInList = userOptions.some((u) => u.id === targetUserId);
+  const selectValue = useCustomUserId || !isTargetInList ? CUSTOM_USER_OPTION : targetUserId;
 
   useEffect(() => {
     return () => {
@@ -256,31 +287,70 @@ export function AlarmPanel({
 
         <div className="form-field">
           <div className="field-label-row">
-            <label className="field-label" htmlFor="alarm-target-user">
+            <label className="field-label" htmlFor="alarm-target-select">
               <UserCheck size={13} style={{ verticalAlign: 'text-bottom', marginRight: 4 }} />
-              Người được tag (Mezon User ID)
+              Người được tag
             </label>
-            {targetUserId !== authorMezonId && (
+            {(targetUserId !== authorMezonId || useCustomUserId) && (
               <button
                 type="button"
                 className="link-btn"
-                onClick={() => setTargetUserId(authorMezonId)}
+                onClick={() => {
+                  setUseCustomUserId(false);
+                  setTargetUserId(authorMezonId);
+                }}
               >
                 Mặc định ({authorName})
               </button>
             )}
           </div>
-          <input
-            id="alarm-target-user"
-            type="text"
-            className="input"
-            value={targetUserId}
-            onChange={(e) => setTargetUserId(e.target.value)}
-            placeholder={authorMezonId}
+
+          <select
+            id="alarm-target-select"
+            className="select"
+            value={selectValue}
+            onChange={(e) => {
+              const next = e.target.value;
+              if (next === CUSTOM_USER_OPTION) {
+                setUseCustomUserId(true);
+              } else {
+                setUseCustomUserId(false);
+                setTargetUserId(next);
+              }
+            }}
             disabled={disabled || saving}
-          />
+          >
+            {userOptions.map((user) => (
+              <option key={user.id} value={user.id}>
+                {user.name}
+                {user.id === authorMezonId ? ' (Người đăng)' : ''}
+              </option>
+            ))}
+            <option value={CUSTOM_USER_OPTION}>Nhập Mezon User ID khác...</option>
+          </select>
+
+          {selectValue === CUSTOM_USER_OPTION && (
+            <input
+              id="alarm-target-user"
+              type="text"
+              className="input"
+              value={targetUserId}
+              onChange={(e) => setTargetUserId(e.target.value)}
+              placeholder="Dán Mezon User ID cần tag..."
+              disabled={disabled || saving}
+              style={{ marginTop: 6 }}
+            />
+          )}
+
           <p className="field-hint text-muted">
-            Mặc định là người đăng bài: <strong>{authorName}</strong> (<code>{authorMezonId}</code>)
+            Sẽ tag{' '}
+            <strong>
+              @
+              {userOptions.find((u) => u.id === targetUserId)?.name ||
+                targetUserId ||
+                authorName}
+            </strong>{' '}
+            trong Mezon khi đến giờ.
           </p>
         </div>
 
