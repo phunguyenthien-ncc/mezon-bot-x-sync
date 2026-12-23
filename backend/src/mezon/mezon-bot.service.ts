@@ -74,17 +74,18 @@ export class MezonBotService implements OnApplicationBootstrap, OnModuleDestroy 
     const allowlist = this.config.mezon.listenChannelIds;
     if (allowlist.length > 0 && !allowlist.includes(event.channel_id)) return;
 
-    const rawContent = typeof event.content?.t === 'string' ? event.content.t.trim() : '';
-    const attachments: PostAttachment[] = (event.attachments ?? [])
-      .filter(
-        (att): att is typeof att & { url: string } =>
-          typeof att?.url === 'string' && att.url.trim().length > 0,
-      )
-      .map((att) => ({
-        url: att.url.trim(),
-        mime_type: att.filetype?.trim() || 'application/octet-stream',
-        filename: att.filename?.trim() || 'attachment',
-      }));
+    const rawText = typeof event.content?.t === 'string' ? event.content.t.trim() : '';
+    const extracted = this.extractCommandContent(rawText);
+    if (extracted === null) return;
+
+    const ref = event.references?.[0];
+    if (ref?.message_ref_id) {
+      await this.handleReplyPostCommand(event, ref, extracted);
+      return;
+    }
+
+    const rawContent = extracted;
+    const attachments = this.extractAttachments(event.attachments);
 
     // Ignore empty messages (no text and no attachments)
     if (!rawContent && attachments.length === 0) return;
@@ -106,6 +107,115 @@ export class MezonBotService implements OnApplicationBootstrap, OnModuleDestroy 
     } catch (error) {
       this.logger.error(`Failed to save Mezon message ${mezonMessageId}: ${describeError(error)}`);
     }
+  }
+
+  private async handleReplyPostCommand(
+    event: ChannelMessage,
+    ref: NonNullable<ChannelMessage['references']>[number],
+    commandRestText: string,
+  ): Promise<void> {
+    const targetChannelId = ref.channel_id || event.channel_id;
+    let cachedOriginal: {
+      content?: { t?: unknown };
+      attachments?: ChannelMessage['attachments'];
+    } | null = null;
+
+    if (this.client && this.isConnected) {
+      try {
+        const channel = await this.client.channels.fetch(targetChannelId);
+        cachedOriginal = (await channel.messages.fetch(ref.message_ref_id)) ?? null;
+      } catch {
+        // Message may predate bot startup or not be in local SQLite cache; fall back to ref.content
+      }
+    }
+
+    const refText = this.extractReferencedText(cachedOriginal?.content?.t ?? ref.content);
+    const rawContent = refText || commandRestText;
+    const cachedAttachments = this.extractAttachments(cachedOriginal?.attachments);
+    const attachments =
+      cachedAttachments.length > 0 ? cachedAttachments : this.extractAttachments(event.attachments);
+
+    if (!rawContent && attachments.length === 0) return;
+
+    const authorMezonId = ref.message_sender_id || event.sender_id;
+    const authorName =
+      ref.message_sender_clan_nick ||
+      ref.message_sender_display_name ||
+      ref.message_sender_username ||
+      authorMezonId;
+
+    try {
+      await this.postsService.ingestFromMezon({
+        mezonMessageId: ref.message_ref_id,
+        mezonChannelId: targetChannelId,
+        authorMezonId,
+        authorName,
+        rawContent,
+        attachments,
+      });
+    } catch (error) {
+      this.logger.error(
+        `Failed to save replied Mezon message ${ref.message_ref_id}: ${describeError(error)}`,
+      );
+    }
+  }
+
+  private extractAttachments(rawAttachments: ChannelMessage['attachments']): PostAttachment[] {
+    return (rawAttachments ?? [])
+      .filter(
+        (att): att is typeof att & { url: string } =>
+          typeof att?.url === 'string' && att.url.trim().length > 0,
+      )
+      .map((att) => ({
+        url: att.url.trim(),
+        mime_type: att.filetype?.trim() || 'application/octet-stream',
+        filename: att.filename?.trim() || 'attachment',
+      }));
+  }
+
+  private extractReferencedText(rawRefContent: unknown): string {
+    if (typeof rawRefContent !== 'string') {
+      return '';
+    }
+    const trimmed = rawRefContent.trim();
+    if (!trimmed) return '';
+
+    if (trimmed.startsWith('{')) {
+      try {
+        const parsed = JSON.parse(trimmed) as { t?: unknown };
+        if (typeof parsed?.t === 'string') {
+          return parsed.t.trim();
+        }
+      } catch {
+        // Not valid JSON; treat as plain text
+      }
+    }
+
+    return trimmed;
+  }
+
+  private extractCommandContent(rawText: string): string | null {
+    const prefix = this.config.mezon.commandPrefix.trim();
+    if (!prefix) {
+      return rawText;
+    }
+
+    if (rawText.length < prefix.length) {
+      return null;
+    }
+
+    const head = rawText.slice(0, prefix.length);
+    if (head.toLowerCase() !== prefix.toLowerCase()) {
+      return null;
+    }
+
+    const rest = rawText.slice(prefix.length);
+    // Require exact command boundary (end of string or whitespace) so "!posting" is not matched
+    if (rest.length > 0 && !/^\s/.test(rest)) {
+      return null;
+    }
+
+    return rest.trim();
   }
 
   async sendAlarmReminder(payload: AlarmReminderPayload): Promise<boolean> {
