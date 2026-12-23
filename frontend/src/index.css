@@ -122,10 +122,22 @@ a {
   border-color: var(--success);
 }
 
+.btn-success:hover:not(:disabled) {
+  background: #15803d;
+  border-color: #15803d;
+  color: #ffffff;
+}
+
 .btn-danger {
   color: var(--danger);
   border-color: #fecaca;
   background: #fef2f2;
+}
+
+.btn-danger:hover:not(:disabled) {
+  background: #fee2e2;
+  border-color: #fca5a5;
+  color: #b91c1c;
 }
 
 .badge {
