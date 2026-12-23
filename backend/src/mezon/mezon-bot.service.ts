@@ -96,7 +96,7 @@ export class MezonBotService implements OnApplicationBootstrap, OnModuleDestroy 
     const authorName = event.clan_nick || event.display_name || event.username || event.sender_id;
 
     try {
-      await this.postsService.ingestFromMezon({
+      const result = await this.postsService.ingestFromMezon({
         mezonMessageId,
         mezonChannelId: event.channel_id,
         authorMezonId: event.sender_id,
@@ -104,8 +104,15 @@ export class MezonBotService implements OnApplicationBootstrap, OnModuleDestroy 
         rawContent,
         attachments,
       });
+      await this.sendPostEphemeralFeedback(event, {
+        status: result.created ? 'saved' : 'duplicate_id',
+        postId: result.post?.id ?? '',
+        isDuplicateContent: Boolean(result.post?.isDuplicate),
+        attachmentCount: attachments.length,
+      });
     } catch (error) {
       this.logger.error(`Failed to save Mezon message ${mezonMessageId}: ${describeError(error)}`);
+      await this.sendPostEphemeralFeedback(event, { status: 'error' });
     }
   }
 
@@ -145,7 +152,7 @@ export class MezonBotService implements OnApplicationBootstrap, OnModuleDestroy 
       authorMezonId;
 
     try {
-      await this.postsService.ingestFromMezon({
+      const result = await this.postsService.ingestFromMezon({
         mezonMessageId: ref.message_ref_id,
         mezonChannelId: targetChannelId,
         authorMezonId,
@@ -153,10 +160,54 @@ export class MezonBotService implements OnApplicationBootstrap, OnModuleDestroy 
         rawContent,
         attachments,
       });
+      await this.sendPostEphemeralFeedback(event, {
+        status: result.created ? 'saved' : 'duplicate_id',
+        postId: result.post?.id ?? '',
+        isDuplicateContent: Boolean(result.post?.isDuplicate),
+        attachmentCount: attachments.length,
+      });
     } catch (error) {
       this.logger.error(
         `Failed to save replied Mezon message ${ref.message_ref_id}: ${describeError(error)}`,
       );
+      await this.sendPostEphemeralFeedback(event, { status: 'error' });
+    }
+  }
+
+  private async sendPostEphemeralFeedback(
+    event: ChannelMessage,
+    outcome:
+      | {
+          status: 'saved' | 'duplicate_id';
+          postId: string;
+          isDuplicateContent: boolean;
+          attachmentCount: number;
+        }
+      | { status: 'error' },
+  ): Promise<void> {
+    if (!this.client || !this.isConnected) return;
+
+    let message: string;
+    if (outcome.status === 'error') {
+      message = '❌ Không thể lưu bài viết lúc này, vui lòng thử lại sau.';
+    } else {
+      const previewUrl = `${this.config.appPublicUrl}/posts/${outcome.postId}`;
+      if (outcome.status === 'duplicate_id') {
+        message = `ℹ️ Bài viết này đã được lưu trước đó rồi.\n🔗 Preview & Đăng lên X: ${previewUrl}`;
+      } else if (outcome.isDuplicateContent) {
+        message = `⚠️ Đã lưu bài viết vào hàng đợi X (nội dung nghi trùng lặp với bài trước đó).\n🔗 Xem & sửa: ${previewUrl}`;
+      } else {
+        const attachmentNote =
+          outcome.attachmentCount > 0 ? ` (${outcome.attachmentCount} tệp đính kèm)` : '';
+        message = `✅ Đã lưu bài viết vào hàng đợi đăng X${attachmentNote}!\n🔗 Preview & Đăng lên X: ${previewUrl}`;
+      }
+    }
+
+    try {
+      const channel = await this.client.channels.fetch(event.channel_id);
+      await channel.sendEphemeral(event.sender_id, { t: message }, event.message_id || event.id);
+    } catch (error) {
+      this.logger.warn(`Failed to send ephemeral feedback: ${describeError(error)}`);
     }
   }
 
