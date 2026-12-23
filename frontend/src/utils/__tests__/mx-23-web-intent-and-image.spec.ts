@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { buildMediaProxyUrl, getPostById, updatePost, upsertPostAlarm } from '../../api/posts';
+import { buildMediaProxyUrl } from '../../api/posts';
 import { copyImageToClipboard, isImageAttachment } from '../imageClipboard';
 import { buildXWebIntentUrl, openXWebIntent, X_WEB_INTENT_BASE_URL } from '../xWebIntent';
 
@@ -220,24 +220,5 @@ describe('MX-23: X Web Intent special characters & image clipboard QA', () => {
     await expect(
       copyImageToClipboard('https://cdn.mezon.ai/a.png', badFetch as unknown as typeof fetch),
     ).rejects.toThrow(/502/);
-  });
-
-  it('supports mock data fallback for demo posts including auto-disabling alarm on posted', async () => {
-    const post = await getPostById('demo-post-1');
-    expect(post.id).toBe('demo-post-1');
-    expect(post.alarm?.isEnabled).toBe(true);
-
-    const updatedAlarm = await upsertPostAlarm('demo-post-1', {
-      alarm_time: '10:45',
-      scheduled_date: null,
-      repeat_days: [1, 3],
-      is_enabled: true,
-    });
-    expect(updatedAlarm.alarmTime).toBe('10:45');
-
-    const posted = await updatePost('demo-post-1', { status: 'posted' });
-    expect(posted.status).toBe('posted');
-    expect(posted.alarm?.isEnabled).toBe(false);
-    expect(posted.postedAt).not.toBeNull();
   });
 });

@@ -7,11 +7,10 @@ import {
   downloadAttachment,
   isImageAttachment,
 } from '../../utils/imageClipboard';
-import type { ToastVariant } from '../common/Toast';
 
 interface AttachmentsGridProps {
   attachments: PostAttachment[];
-  onNotify?: (message: string, variant?: ToastVariant) => void;
+  onNotify?: (message: string, variant?: 'info' | 'success' | 'error') => void;
 }
 
 export function AttachmentsGrid({ attachments, onNotify }: AttachmentsGridProps) {

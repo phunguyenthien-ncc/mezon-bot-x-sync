@@ -1,7 +1,6 @@
 import { AlertTriangle, ArrowLeft, Calendar, Loader2, User } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { isMockPostId } from '../api/mockPosts';
 import { getPostById, updatePost, upsertPostAlarm } from '../api/posts';
 import { PostStatusActions } from '../components/actions/PostStatusActions';
 import { XWebIntentCard } from '../components/actions/XWebIntentCard';
@@ -42,10 +41,6 @@ export function PostDetailPage() {
     setToast({ id: Date.now(), text, variant });
   }, []);
 
-  const handleCloseToast = useCallback(() => {
-    setToast(null);
-  }, []);
-
   useEffect(() => {
     if (!id) {
       setError('Thiếu mã bài viết.');
@@ -79,6 +74,10 @@ export function PostDetailPage() {
   }, [id]);
 
   const postId = post?.id;
+
+  const handleCloseToast = useCallback(() => {
+    setToast(null);
+  }, []);
 
   const handleSaveContent = useCallback(
     async (nextContent: string) => {
@@ -172,9 +171,6 @@ export function PostDetailPage() {
     );
   }
 
-  const isMockMode = isMockPostId(post.id);
-  const isAlarmDisabled = post.status === 'posted' || post.status === 'ignored';
-
   return (
     <div className="container">
       <div className="page-header">
@@ -184,7 +180,6 @@ export function PostDetailPage() {
         </Link>
 
         <div className="post-meta">
-          {isMockMode && <span className="badge badge-scheduled">Mock Data</span>}
           <span className={`badge badge-${post.status}`}>{STATUS_LABEL[post.status]}</span>
           {post.isDuplicate && <span className="badge badge-duplicate">Nghi trùng lặp</span>}
           <span className="meta-item">
@@ -257,11 +252,11 @@ export function PostDetailPage() {
 
           <AlarmPanel
             key={`alarm-${post.id}`}
-            alarm={post.alarm}
+            alarm={post.alarm ?? null}
             authorMezonId={post.authorMezonId}
             authorName={post.authorName}
             onSave={handleSaveAlarm}
-            disabled={isAlarmDisabled}
+            disabled={post.status === 'posted' || post.status === 'ignored'}
           />
 
           <PostStatusActions

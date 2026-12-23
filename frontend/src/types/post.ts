@@ -6,6 +6,13 @@ export interface PostAttachment {
   filename: string;
 }
 
+export interface PostDuplicateRef {
+  id: string;
+  authorName: string;
+  rawContent?: string;
+  createdAt: string;
+}
+
 export interface PostAlarm {
   id: string;
   postId: string;
@@ -16,13 +23,6 @@ export interface PostAlarm {
   timezone: string;
   isEnabled: boolean;
   lastTriggeredAt: string | null;
-}
-
-export interface PostDuplicateRef {
-  id: string;
-  authorName: string;
-  rawContent?: string;
-  createdAt: string;
 }
 
 export interface Post {
@@ -42,24 +42,8 @@ export interface Post {
   status: PostStatus;
   createdAt: string;
   postedAt: string | null;
-  alarm: PostAlarm | null;
-  duplicateOf: PostDuplicateRef | null;
-}
-
-export interface UpdatePostPayload {
-  final_content?: string;
-  include_url?: boolean;
-  custom_url?: string | null;
-  status?: PostStatus;
-}
-
-export interface UpsertAlarmPayload {
-  target_mezon_user_id?: string;
-  alarm_time: string;
-  scheduled_date?: string | null;
-  repeat_days?: number[];
-  timezone?: string;
-  is_enabled?: boolean;
+  alarm?: PostAlarm | null;
+  duplicateOf?: PostDuplicateRef | null;
 }
 
 export interface PostsListResponse {
@@ -78,6 +62,21 @@ export interface ListPostsParams {
   search?: string;
 }
 
+export interface UpdatePostPayload {
+  final_content?: string;
+  include_url?: boolean;
+  custom_url?: string | null;
+  status?: PostStatus;
+}
+
+export interface UpsertAlarmPayload {
+  target_mezon_user_id?: string;
+  alarm_time: string;
+  scheduled_date?: string | null;
+  repeat_days?: number[];
+  timezone?: string;
+  is_enabled?: boolean;
+}
 
 export interface HealthResponse {
   status: string;

@@ -1,13 +1,17 @@
-import type { Post, PostAlarm, UpdatePostPayload, UpsertAlarmPayload } from '../types/post';
-import {
-  getMockPostById,
-  isMockPostId,
-  updateMockPost,
-  upsertMockPostAlarm,
-} from './mockPosts';
+import type {
+  Post,
+  PostAlarm,
+  PostsListResponse,
+  UpdatePostPayload,
+  UpsertAlarmPayload,
+} from '../types/post';
+
+export interface MezonUserOption {
+  id: string;
+  name: string;
+}
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? '';
-const FORCE_MOCK_API = import.meta.env.VITE_USE_MOCK_API === 'true';
 
 async function parseErrorMessage(response: Response): Promise<string> {
   try {
@@ -52,27 +56,18 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   return (await response.json()) as T;
 }
 
-export async function getPostById(id: string): Promise<Post> {
-  if (FORCE_MOCK_API || isMockPostId(id)) {
-    return getMockPostById(id);
-  }
+export function getPostById(id: string): Promise<Post> {
   return requestJson<Post>(`/api/posts/${encodeURIComponent(id)}`);
 }
 
-export async function updatePost(id: string, payload: UpdatePostPayload): Promise<Post> {
-  if (FORCE_MOCK_API || isMockPostId(id)) {
-    return updateMockPost(id, payload);
-  }
+export function updatePost(id: string, payload: UpdatePostPayload): Promise<Post> {
   return requestJson<Post>(`/api/posts/${encodeURIComponent(id)}`, {
     method: 'PATCH',
     body: JSON.stringify(payload),
   });
 }
 
-export async function upsertPostAlarm(id: string, payload: UpsertAlarmPayload): Promise<PostAlarm> {
-  if (FORCE_MOCK_API || isMockPostId(id)) {
-    return upsertMockPostAlarm(id, payload);
-  }
+export function upsertPostAlarm(id: string, payload: UpsertAlarmPayload): Promise<PostAlarm> {
   return requestJson<PostAlarm>(`/api/posts/${encodeURIComponent(id)}/alarm`, {
     method: 'PUT',
     body: JSON.stringify(payload),
@@ -80,9 +75,23 @@ export async function upsertPostAlarm(id: string, payload: UpsertAlarmPayload): 
 }
 
 export function buildMediaProxyUrl(sourceUrl: string): string {
-  if (sourceUrl.startsWith('data:') || sourceUrl.startsWith('blob:')) {
-    return sourceUrl;
-  }
   const params = new URLSearchParams({ url: sourceUrl });
   return `${API_BASE}/api/media/proxy?${params.toString()}`;
+}
+
+export async function getKnownMezonUsers(): Promise<MezonUserOption[]> {
+  try {
+    const res = await requestJson<PostsListResponse>('/api/posts?limit=100');
+    const byId = new Map<string, string>();
+    for (const item of res.items ?? []) {
+      if (item.authorMezonId && !byId.has(item.authorMezonId)) {
+        byId.set(item.authorMezonId, item.authorName || item.authorMezonId);
+      }
+    }
+    return Array.from(byId.entries())
+      .map(([id, name]) => ({ id, name }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'vi'));
+  } catch {
+    return [];
+  }
 }
