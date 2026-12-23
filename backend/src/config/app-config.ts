@@ -20,6 +20,7 @@ export interface AppConfig {
     host: string;
     port: string;
     listenChannelIds: string[];
+    commandPrefix: string;
   };
   llm: LlmConfig | null;
 }
@@ -47,6 +48,7 @@ const envSchema = z.object({
   MEZON_HOST: z.string().default('gw.mezon.ai'),
   MEZON_PORT: z.string().regex(/^\d+$/, 'must be numeric').default('443'),
   MEZON_LISTEN_CHANNEL_IDS: mezonIdList.optional(),
+  MEZON_COMMAND_PREFIX: z.string().default('!post'),
   LLM_BASE_URL: z.string().url('must be a valid URL').optional(),
   LLM_API_KEY: z.string().optional(),
   LLM_MODEL: z.string().optional(),
@@ -83,6 +85,7 @@ export function loadAppConfig(env: NodeJS.ProcessEnv): AppConfig {
       host: values.MEZON_HOST,
       port: values.MEZON_PORT,
       listenChannelIds: values.MEZON_LISTEN_CHANNEL_IDS ?? [],
+      commandPrefix: values.MEZON_COMMAND_PREFIX,
     },
     llm: readLlmConfig(values),
   };

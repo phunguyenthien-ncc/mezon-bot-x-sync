@@ -61,3 +61,25 @@ export interface UpsertAlarmPayload {
   timezone?: string;
   is_enabled?: boolean;
 }
+
+export interface PostsListResponse {
+  items: Post[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+}
+
+export interface ListPostsParams {
+  page?: number;
+  limit?: number;
+  status?: PostStatus;
+  isDuplicate?: boolean;
+  search?: string;
+}
+
+
+export interface HealthResponse {
+  status: string;
+  timestamp: string;
+}
