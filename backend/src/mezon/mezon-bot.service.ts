@@ -10,6 +10,13 @@ import { describeError } from '../common/errors';
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
 import { PostsService } from '../posts/posts.service';
 import type { PostAttachment } from '../posts/posts.types';
+import {
+  appendCdnSignature,
+  dedupeParsedAttachments,
+  type ParsedAttachment,
+  parseRawAttachments,
+  resolveParsedAttachments,
+} from './attachment-url';
 
 export interface AlarmReminderPayload {
   channelId: string;
@@ -19,11 +26,68 @@ export interface AlarmReminderPayload {
   previewText: string;
 }
 
+interface CachedChannelMessage {
+  text: string;
+  attachments: PostAttachment[];
+}
+
+interface CachedCdnSignature {
+  signature: string;
+  expiresAt: number;
+}
+
+interface PendingCoalescedEvent {
+  event: ChannelMessage;
+  timer: ReturnType<typeof setTimeout>;
+}
+
+interface MessageReferenceLike {
+  message_ref_id?: string;
+  message_id?: string;
+  id?: string;
+  ref_id?: string;
+  channel_id?: string;
+  has_attachment?: boolean;
+  content?: unknown;
+  attachments?: ChannelMessage['attachments'];
+  message_sender_id?: string;
+  message_sender_clan_nick?: string;
+  message_sender_display_name?: string;
+  message_sender_username?: string;
+  [key: string]: unknown;
+}
+
+interface ChannelLike {
+  messages: {
+    fetch: (messageId: string) => Promise<Record<string, unknown> | null | undefined>;
+    delete?: (messageId: string) => unknown;
+  };
+  send: (content: { t: string }, mentions?: ApiMessageMention[]) => Promise<unknown>;
+}
+
+const MAX_RECENT_MESSAGES = 2000;
+const MAX_PROCESSED_MESSAGES = 2000;
+const PROCESSED_TTL_MS = 10 * 60_000;
+const MESSAGE_SETTLE_MS = 1200;
+const SDK_FETCH_TIMEOUT_MS = 5000;
+const REPLY_RETRY_ATTEMPTS = 2;
+const REPLY_RETRY_DELAY_MS = 300;
+const MAX_PARENT_CHAIN_DEPTH = 3;
+const CDN_SIG_FALLBACK_TTL_MS = 30 * 60_000;
+const CDN_SIG_SAFETY_MARGIN_MS = 5 * 60_000;
+
 @Injectable()
 export class MezonBotService implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly logger = new Logger(MezonBotService.name);
+  private readonly recentMessages = new Map<string, CachedChannelMessage>();
+  private readonly pendingEvents = new Map<string, PendingCoalescedEvent>();
+  private readonly processedMessages = new Map<string, number>();
+  private readonly cdnSignatureCache = new Map<string, CachedCdnSignature>();
   private client: MezonClient | null = null;
   private isConnected = false;
+  private settleWindowMs = MESSAGE_SETTLE_MS;
+  private retryDelayMs = REPLY_RETRY_DELAY_MS;
+  private fetchImpl: typeof fetch = fetch;
 
   constructor(
     @Inject(APP_CONFIG) private readonly config: AppConfig,
@@ -41,6 +105,12 @@ export class MezonBotService implements OnApplicationBootstrap, OnModuleDestroy 
   }
 
   onModuleDestroy(): void {
+    for (const pending of this.pendingEvents.values()) {
+      clearTimeout(pending.timer);
+    }
+    this.pendingEvents.clear();
+    this.cdnSignatureCache.clear();
+
     try {
       this.client?.closeSocket();
       this.isConnected = false;
@@ -54,9 +124,10 @@ export class MezonBotService implements OnApplicationBootstrap, OnModuleDestroy 
     const { botId, token, host, port } = this.config.mezon;
     const client = new MezonClient({ botId, token, host, port, useSSL: true });
     this.client = client;
+    this.cdnSignatureCache.clear();
 
     client.onChannelMessage((event) => {
-      void this.handleChannelMessage(event);
+      this.enqueueChannelMessage(event);
     });
 
     try {
@@ -68,6 +139,98 @@ export class MezonBotService implements OnApplicationBootstrap, OnModuleDestroy 
     }
   }
 
+  /**
+   * Stage 0: Coalesce split ChannelMessage events sharing the same message_id
+   * within the settle window (1200ms) so text, attachments, and references merge cleanly.
+   */
+  enqueueChannelMessage(event: ChannelMessage): void {
+    if (event.sender_id === this.config.mezon.botId) return;
+
+    const allowlist = this.config.mezon.listenChannelIds;
+    if (allowlist.length > 0 && !allowlist.includes(event.channel_id)) return;
+
+    const rawText = typeof event.content?.t === 'string' ? event.content.t.trim() : '';
+    const directAttachments = this.extractDirectAttachments(event.attachments);
+    const incomingId = event.message_id || event.id;
+    this.rememberIncomingMessage(incomingId, rawText, directAttachments);
+
+    if (!incomingId) {
+      void this.handleChannelMessage(event);
+      return;
+    }
+
+    if (this.hasRecentlyProcessed(incomingId)) {
+      return;
+    }
+
+    const existing = this.pendingEvents.get(incomingId);
+    if (existing) {
+      clearTimeout(existing.timer);
+      const merged = this.mergeMessageEvents(existing.event, event);
+      const timer = setTimeout(() => {
+        void this.flushCoalescedEvent(incomingId);
+      }, this.settleWindowMs);
+      this.pendingEvents.set(incomingId, { event: merged, timer });
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      void this.flushCoalescedEvent(incomingId);
+    }, this.settleWindowMs);
+    this.pendingEvents.set(incomingId, { event, timer });
+  }
+
+  private async flushCoalescedEvent(messageId: string): Promise<void> {
+    const pending = this.pendingEvents.get(messageId);
+    if (!pending) return;
+    this.pendingEvents.delete(messageId);
+
+    if (this.hasRecentlyProcessed(messageId)) {
+      return;
+    }
+    this.markProcessed(messageId);
+
+    await this.handleChannelMessage(pending.event);
+  }
+
+  private mergeMessageEvents(previous: ChannelMessage, next: ChannelMessage): ChannelMessage {
+    const mergedAttachments = this.dedupeRawAttachments([
+      ...(previous.attachments ?? []),
+      ...(next.attachments ?? []),
+    ]);
+
+    const prevText = typeof previous.content?.t === 'string' ? previous.content.t.trim() : '';
+    const nextText = typeof next.content?.t === 'string' ? next.content.t.trim() : '';
+    const mergedContent = {
+      ...(previous.content ?? {}),
+      ...(next.content ?? {}),
+      t: nextText || prevText,
+    };
+
+    const prevRefs = this.parseReferencesList(previous.references);
+    const nextRefs = this.parseReferencesList(next.references);
+    const mergedReferences = nextRefs.length > 0 ? next.references : previous.references;
+    const mergedMentions =
+      (next.mentions?.length ?? 0) > 0 ? next.mentions : previous.mentions;
+    const hasNextEmbedded =
+      next.referenced_message instanceof Uint8Array
+        ? next.referenced_message.length > 0
+        : Boolean(next.referenced_message);
+    const mergedReferencedMessage = hasNextEmbedded
+      ? next.referenced_message
+      : previous.referenced_message;
+
+    return {
+      ...previous,
+      ...next,
+      content: mergedContent,
+      attachments: mergedAttachments,
+      references: mergedReferences,
+      mentions: mergedMentions,
+      referenced_message: mergedReferencedMessage,
+    } as ChannelMessage;
+  }
+
   async handleChannelMessage(event: ChannelMessage): Promise<void> {
     if (event.sender_id === this.config.mezon.botId) return;
 
@@ -75,17 +238,42 @@ export class MezonBotService implements OnApplicationBootstrap, OnModuleDestroy 
     if (allowlist.length > 0 && !allowlist.includes(event.channel_id)) return;
 
     const rawText = typeof event.content?.t === 'string' ? event.content.t.trim() : '';
+    const directAttachments = this.extractDirectAttachments(event.attachments);
+    this.rememberIncomingMessage(event.message_id || event.id, rawText, directAttachments);
+
     const extracted = this.extractCommandContent(rawText);
     if (extracted === null) return;
 
-    const ref = event.references?.[0];
-    if (ref?.message_ref_id) {
-      await this.handleReplyPostCommand(event, ref, extracted);
+    const references = this.parseReferencesList(event.references);
+    const primaryRef = references[0];
+    const referenceId = this.extractReferenceId(primaryRef);
+    if (primaryRef && referenceId) {
+      await this.handleReplyPostCommand(event, primaryRef, referenceId, extracted);
       return;
     }
 
     const rawContent = extracted;
-    const attachments = this.extractAttachments(event.attachments);
+    let attachments = directAttachments;
+
+    if (attachments.length > 0) {
+      const signature = await this.getCdnSignature(event.channel_id);
+      if (signature) {
+        attachments = attachments.map((att) => ({
+          ...att,
+          url: appendCdnSignature(att.url, signature),
+        }));
+      }
+    } else {
+      const fallbackParsed = parseRawAttachments(event.content, event.channel_id);
+      if (fallbackParsed.length > 0) {
+        const signature = await this.getCdnSignature(event.channel_id);
+        attachments = await resolveParsedAttachments(fallbackParsed, {
+          signature,
+          channelId: event.channel_id,
+          fetchImpl: this.fetchImpl,
+        });
+      }
+    }
 
     // Ignore empty messages (no text and no attachments)
     if (!rawContent && attachments.length === 0) return;
@@ -109,32 +297,196 @@ export class MezonBotService implements OnApplicationBootstrap, OnModuleDestroy 
     }
   }
 
+  /**
+   * Stage 1–4: 5-Layer Replied Discovery + CDN Signature + HEAD Probing.
+   */
   private async handleReplyPostCommand(
     event: ChannelMessage,
-    ref: NonNullable<ChannelMessage['references']>[number],
+    ref: MessageReferenceLike,
+    referenceId: string,
     commandRestText: string,
   ): Promise<void> {
     const targetChannelId = ref.channel_id || event.channel_id;
-    let cachedOriginal: {
-      content?: { t?: unknown };
-      attachments?: ChannelMessage['attachments'];
-    } | null = null;
+    const attachmentExpected = ref.has_attachment === true;
 
+    const discoveredDirect: PostAttachment[] = [];
+    const discoveredParsed: ParsedAttachment[] = [];
+    let resolvedText = '';
+
+    const absorbText = (candidate: string) => {
+      if (!resolvedText && candidate.trim()) {
+        resolvedText = candidate.trim();
+      }
+    };
+
+    // Layer 0: Local immune cache (preserves Event 1 attachments wiped by presign_finish)
+    const recentOriginal = this.recentMessages.get(referenceId);
+    if (recentOriginal) {
+      absorbText(recentOriginal.text);
+      discoveredDirect.push(...recentOriginal.attachments);
+    }
+
+    // Layer 1: Fetch from SDK channel messages
+    let fetchedSource: Record<string, unknown> | null = null;
     if (this.client && this.isConnected) {
-      try {
-        const channel = await this.client.channels.fetch(targetChannelId);
-        cachedOriginal = (await channel.messages.fetch(ref.message_ref_id)) ?? null;
-      } catch {
-        // Message may predate bot startup or not be in local SQLite cache; fall back to ref.content
+      fetchedSource = await this.fetchChannelMessage(targetChannelId, referenceId, false);
+      if (fetchedSource) {
+        absorbText(this.extractTextFromSource(fetchedSource));
+        const directFromFetched = this.extractDirectAttachments(
+          fetchedSource.attachments as ChannelMessage['attachments'],
+        );
+        if (directFromFetched.length > 0) {
+          discoveredDirect.push(...directFromFetched);
+        } else {
+          discoveredParsed.push(...parseRawAttachments(fetchedSource, targetChannelId));
+        }
       }
     }
 
-    const refText = this.extractReferencedText(cachedOriginal?.content?.t ?? ref.content);
-    const rawContent = refText || commandRestText;
-    const cachedAttachments = this.extractAttachments(cachedOriginal?.attachments);
-    const attachments =
-      cachedAttachments.length > 0 ? cachedAttachments : this.extractAttachments(event.attachments);
+    // Layer 2: Embedded payload (msg.referenced_message Protobuf/Object or msg.reply_to)
+    const embeddedSources = [
+      event.referenced_message,
+      (event as unknown as Record<string, unknown>).reply_to,
+    ];
+    for (const embedded of embeddedSources) {
+      const decoded = this.decodeEmbeddedMessage(embedded);
+      if (!decoded) continue;
+      absorbText(this.extractTextFromSource(decoded));
+      const directFromEmbedded = this.extractDirectAttachments(
+        decoded.attachments as ChannelMessage['attachments'],
+      );
+      if (directFromEmbedded.length > 0) {
+        discoveredDirect.push(...directFromEmbedded);
+      } else {
+        discoveredParsed.push(...parseRawAttachments(decoded, targetChannelId));
+      }
+    }
 
+    // Layer 3: Direct parse from reference object (including ref.content presign_finish)
+    absorbText(this.extractReferencedText(ref.content));
+    const directFromRef = this.extractDirectAttachments(ref.attachments);
+    if (directFromRef.length > 0) {
+      discoveredDirect.push(...directFromRef);
+    } else if (discoveredDirect.length === 0) {
+      discoveredParsed.push(...parseRawAttachments(ref, targetChannelId));
+    }
+
+    // Layer 4: Cache-bust retry if attachments still missing when has_attachment === true
+    if (
+      discoveredDirect.length === 0 &&
+      discoveredParsed.length === 0 &&
+      attachmentExpected &&
+      this.client &&
+      this.isConnected
+    ) {
+      for (let attempt = 0; attempt < REPLY_RETRY_ATTEMPTS; attempt += 1) {
+        await this.sleep(this.retryDelayMs);
+        const refetched = await this.fetchChannelMessage(targetChannelId, referenceId, true);
+        if (!refetched) continue;
+        fetchedSource = refetched;
+        absorbText(this.extractTextFromSource(refetched));
+        const retryDirect = this.extractDirectAttachments(
+          refetched.attachments as ChannelMessage['attachments'],
+        );
+        if (retryDirect.length > 0) {
+          discoveredDirect.push(...retryDirect);
+          break;
+        }
+        const retryParsed = parseRawAttachments(refetched, targetChannelId);
+        if (retryParsed.length > 0) {
+          discoveredParsed.push(...retryParsed);
+          break;
+        }
+      }
+    }
+
+    // Layer 5: Deep Parent Chain Scan (up to 3 levels when replying to a reply chain)
+    if (discoveredDirect.length === 0 && discoveredParsed.length === 0) {
+      const visitedIds = new Set<string>([referenceId]);
+      let currentObj: Record<string, unknown> | null = fetchedSource ?? ref;
+
+      for (let depth = 0; depth < MAX_PARENT_CHAIN_DEPTH && currentObj; depth += 1) {
+        const parentRef = this.extractParentReference(currentObj);
+        if (!parentRef) break;
+
+        const parentId = this.extractReferenceId(parentRef);
+        if (parentId && visitedIds.has(parentId)) break;
+        if (parentId) visitedIds.add(parentId);
+
+        const parentChannelId =
+          (typeof parentRef.channel_id === 'string' && parentRef.channel_id) || targetChannelId;
+
+        const inlineDirect = this.extractDirectAttachments(parentRef.attachments);
+        if (inlineDirect.length > 0) {
+          discoveredDirect.push(...inlineDirect);
+          break;
+        }
+        const inlineParsed = parseRawAttachments(parentRef, parentChannelId);
+        if (inlineParsed.length > 0) {
+          discoveredParsed.push(...inlineParsed);
+          break;
+        }
+
+        let parentSource: Record<string, unknown> | null = null;
+        if (parentId) {
+          const cachedParent = this.recentMessages.get(parentId);
+          if (cachedParent && cachedParent.attachments.length > 0) {
+            discoveredDirect.push(...cachedParent.attachments);
+            break;
+          }
+          if (this.client && this.isConnected) {
+            parentSource = await this.fetchChannelMessage(parentChannelId, parentId, false);
+            if (parentSource) {
+              const fetchedDirect = this.extractDirectAttachments(
+                parentSource.attachments as ChannelMessage['attachments'],
+              );
+              if (fetchedDirect.length > 0) {
+                discoveredDirect.push(...fetchedDirect);
+                break;
+              }
+              const fetchedParsed = parseRawAttachments(parentSource, parentChannelId);
+              if (fetchedParsed.length > 0) {
+                discoveredParsed.push(...fetchedParsed);
+                break;
+              }
+            }
+          }
+        }
+
+        currentObj = parentSource ?? parentRef;
+      }
+    }
+
+    // Stage 3 & 4: Resolve attachments with CDN signature + HEAD probing if needed
+    let attachments: PostAttachment[] = [];
+    const replyEventDirect = this.extractDirectAttachments(event.attachments);
+
+    if (discoveredDirect.length > 0) {
+      const signature = await this.getCdnSignature(targetChannelId);
+      attachments = this.dedupePostAttachments(
+        discoveredDirect.map((att) => ({
+          ...att,
+          url: signature ? appendCdnSignature(att.url, signature) : att.url,
+        })),
+      );
+    } else if (discoveredParsed.length > 0) {
+      const signature = await this.getCdnSignature(targetChannelId);
+      attachments = await resolveParsedAttachments(dedupeParsedAttachments(discoveredParsed), {
+        signature,
+        channelId: targetChannelId,
+        fetchImpl: this.fetchImpl,
+      });
+    } else if (replyEventDirect.length > 0) {
+      const signature = await this.getCdnSignature(event.channel_id);
+      attachments = this.dedupePostAttachments(
+        replyEventDirect.map((att) => ({
+          ...att,
+          url: signature ? appendCdnSignature(att.url, signature) : att.url,
+        })),
+      );
+    }
+
+    const rawContent = resolvedText || commandRestText;
     if (!rawContent && attachments.length === 0) return;
 
     const authorMezonId = ref.message_sender_id || event.sender_id;
@@ -146,7 +498,7 @@ export class MezonBotService implements OnApplicationBootstrap, OnModuleDestroy 
 
     try {
       await this.postsService.ingestFromMezon({
-        mezonMessageId: ref.message_ref_id,
+        mezonMessageId: referenceId,
         mezonChannelId: targetChannelId,
         authorMezonId,
         authorName,
@@ -155,12 +507,279 @@ export class MezonBotService implements OnApplicationBootstrap, OnModuleDestroy 
       });
     } catch (error) {
       this.logger.error(
-        `Failed to save replied Mezon message ${ref.message_ref_id}: ${describeError(error)}`,
+        `Failed to save replied Mezon message ${referenceId}: ${describeError(error)}`,
       );
     }
   }
 
-  private extractAttachments(rawAttachments: ChannelMessage['attachments']): PostAttachment[] {
+  /**
+   * Fetch and cache per-channel CDN signature via client.generateCDNSignature({ channel_id }).
+   */
+  async getCdnSignature(channelId: string): Promise<string | null> {
+    const trimmedChannelId = channelId?.trim();
+    if (!trimmedChannelId || !this.client || !this.isConnected) {
+      return null;
+    }
+
+    const cached = this.cdnSignatureCache.get(trimmedChannelId);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.signature;
+    }
+
+    const generateFn = (
+      this.client as unknown as {
+        generateCDNSignature?: (body: { channel_id: string }) => Promise<{ signature?: string }>;
+      }
+    ).generateCDNSignature;
+
+    if (typeof generateFn !== 'function') {
+      return null;
+    }
+
+    try {
+      const response = await this.withTimeout(
+        generateFn.call(this.client, { channel_id: trimmedChannelId }),
+        SDK_FETCH_TIMEOUT_MS,
+      );
+      const signature = response?.signature?.trim();
+      if (!signature) return null;
+
+      const expiresAt = this.computeSignatureExpiry(signature);
+      this.cdnSignatureCache.set(trimmedChannelId, { signature, expiresAt });
+      return signature;
+    } catch (error) {
+      this.logger.warn(
+        `Failed to generate CDN signature for channel ${trimmedChannelId}: ${describeError(error)}`,
+      );
+      return null;
+    }
+  }
+
+  private computeSignatureExpiry(signature: string): number {
+    const match = /^(\d{10,})-/.exec(signature);
+    if (match) {
+      const tsSeconds = Number(match[1]);
+      if (Number.isFinite(tsSeconds)) {
+        const tsMs = tsSeconds > 1e12 ? tsSeconds : tsSeconds * 1000;
+        const candidate = tsMs - CDN_SIG_SAFETY_MARGIN_MS;
+        if (candidate > Date.now()) {
+          return candidate;
+        }
+      }
+    }
+    return Date.now() + CDN_SIG_FALLBACK_TTL_MS;
+  }
+
+  private async fetchChannelMessage(
+    channelId: string,
+    messageId: string,
+    bustCache: boolean,
+  ): Promise<Record<string, unknown> | null> {
+    if (!this.client || !this.isConnected) return null;
+    try {
+      const channel = (await this.withTimeout(
+        this.client.channels.fetch(channelId),
+        SDK_FETCH_TIMEOUT_MS,
+      )) as unknown as ChannelLike | null;
+      if (!channel?.messages?.fetch) return null;
+      if (bustCache && typeof channel.messages.delete === 'function') {
+        channel.messages.delete(messageId);
+      }
+      const message = await this.withTimeout(
+        channel.messages.fetch(messageId),
+        SDK_FETCH_TIMEOUT_MS,
+      );
+      return (message as Record<string, unknown>) ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  private decodeEmbeddedMessage(embedded: unknown): Record<string, unknown> | null {
+    if (!embedded) return null;
+
+    if (embedded instanceof Uint8Array || Buffer.isBuffer(embedded)) {
+      if (embedded.length === 0) return null;
+      try {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        const apiModule = require('mezon-sdk/dist/cjs/api/api') as {
+          ChannelMessage?: { decode: (input: Uint8Array) => Record<string, unknown> };
+        };
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        const utilsModule = require('mezon-sdk/dist/cjs/utils') as {
+          decodeAttachments?: (raw: unknown) => { attachments?: ChannelMessage['attachments'] };
+        };
+
+        const decoded = apiModule.ChannelMessage?.decode(embedded);
+        if (!decoded) return null;
+
+        const decodedAttachments =
+          typeof utilsModule.decodeAttachments === 'function'
+            ? (utilsModule.decodeAttachments(decoded.attachments)?.attachments ?? [])
+            : [];
+
+        return {
+          ...decoded,
+          attachments: decodedAttachments,
+        };
+      } catch {
+        return null;
+      }
+    }
+
+    if (typeof embedded === 'string') {
+      const trimmed = embedded.trim();
+      if (!trimmed.startsWith('{')) return null;
+      try {
+        const parsed = JSON.parse(trimmed);
+        return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null;
+      } catch {
+        return null;
+      }
+    }
+
+    if (typeof embedded === 'object') {
+      return embedded as Record<string, unknown>;
+    }
+
+    return null;
+  }
+
+  private parseReferencesList(rawRefs: unknown): MessageReferenceLike[] {
+    if (Array.isArray(rawRefs)) {
+      return rawRefs.filter(
+        (item): item is MessageReferenceLike => Boolean(item) && typeof item === 'object',
+      );
+    }
+    if (typeof rawRefs === 'string') {
+      const trimmed = rawRefs.trim();
+      if (!trimmed) return [];
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) {
+          return parsed.filter(
+            (item): item is MessageReferenceLike => Boolean(item) && typeof item === 'object',
+          );
+        }
+      } catch {
+        return [];
+      }
+    }
+    return [];
+  }
+
+  private extractReferenceId(ref: MessageReferenceLike | undefined): string {
+    if (!ref) return '';
+    const candidate = ref.message_ref_id || ref.message_id || ref.id || ref.ref_id;
+    return typeof candidate === 'string' && candidate.trim() && candidate.trim() !== '0'
+      ? candidate.trim()
+      : '';
+  }
+
+  private extractParentReference(obj: Record<string, unknown>): MessageReferenceLike | null {
+    const refs = this.parseReferencesList(obj.references);
+    if (refs.length > 0) return refs[0];
+
+    const single = obj.reference ?? obj.reply_to;
+    if (single && typeof single === 'object') {
+      return single as MessageReferenceLike;
+    }
+
+    if (obj.referenced_message) {
+      const decoded = this.decodeEmbeddedMessage(obj.referenced_message);
+      if (decoded) return decoded as MessageReferenceLike;
+    }
+
+    return null;
+  }
+
+  private extractTextFromSource(source: Record<string, unknown>): string {
+    const content = source.content;
+    if (content && typeof content === 'object' && 't' in content) {
+      return this.extractReferencedText((content as { t?: unknown }).t);
+    }
+    return this.extractReferencedText(content);
+  }
+
+  private rememberIncomingMessage(
+    messageId: string | undefined,
+    text: string,
+    attachments: PostAttachment[],
+  ): void {
+    if (!messageId) return;
+
+    const existing = this.recentMessages.get(messageId);
+    const mergedText = text || existing?.text || '';
+    // Never let a follow-up presign_finish event with empty attachments wipe out earlier attachments
+    const mergedAttachments =
+      attachments.length > 0 ? attachments : (existing?.attachments ?? []);
+
+    if (!mergedText && mergedAttachments.length === 0) return;
+
+    if (existing) {
+      this.recentMessages.delete(messageId);
+    }
+    this.recentMessages.set(messageId, {
+      text: mergedText,
+      attachments: mergedAttachments,
+    });
+
+    if (this.recentMessages.size > MAX_RECENT_MESSAGES) {
+      const oldestKey = this.recentMessages.keys().next().value;
+      if (oldestKey !== undefined) {
+        this.recentMessages.delete(oldestKey);
+      }
+    }
+  }
+
+  private hasRecentlyProcessed(messageId: string): boolean {
+    const now = Date.now();
+    const seenAt = this.processedMessages.get(messageId);
+    if (seenAt === undefined) return false;
+    if (now - seenAt > PROCESSED_TTL_MS) {
+      this.processedMessages.delete(messageId);
+      return false;
+    }
+    return true;
+  }
+
+  private markProcessed(messageId: string): void {
+    this.processedMessages.set(messageId, Date.now());
+    if (this.processedMessages.size > MAX_PROCESSED_MESSAGES) {
+      const oldestKey = this.processedMessages.keys().next().value;
+      if (oldestKey !== undefined) {
+        this.processedMessages.delete(oldestKey);
+      }
+    }
+  }
+
+  private dedupeRawAttachments(
+    rawList: NonNullable<ChannelMessage['attachments']>,
+  ): NonNullable<ChannelMessage['attachments']> {
+    const seen = new Set<string>();
+    const result: NonNullable<ChannelMessage['attachments']> = [];
+    for (const att of rawList) {
+      if (!att) continue;
+      const key = att.url?.trim() || att.filename?.trim() || JSON.stringify(att);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      result.push(att);
+    }
+    return result;
+  }
+
+  private dedupePostAttachments(items: PostAttachment[]): PostAttachment[] {
+    const byUrl = new Map<string, PostAttachment>();
+    for (const item of items) {
+      if (!item.url) continue;
+      if (!byUrl.has(item.url)) {
+        byUrl.set(item.url, item);
+      }
+    }
+    return Array.from(byUrl.values());
+  }
+
+  private extractDirectAttachments(rawAttachments: ChannelMessage['attachments']): PostAttachment[] {
     return (rawAttachments ?? [])
       .filter(
         (att): att is typeof att & { url: string } =>
@@ -216,6 +835,25 @@ export class MezonBotService implements OnApplicationBootstrap, OnModuleDestroy 
     }
 
     return rest.trim();
+  }
+
+  private withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Operation timed out')), timeoutMs);
+      promise
+        .then((value) => {
+          clearTimeout(timer);
+          resolve(value);
+        })
+        .catch((error: unknown) => {
+          clearTimeout(timer);
+          reject(error);
+        });
+    });
+  }
+
+  private sleep(ms: number): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, ms));
   }
 
   async sendAlarmReminder(payload: AlarmReminderPayload): Promise<boolean> {
