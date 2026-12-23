@@ -737,3 +737,24 @@ a {
 .toast-close:hover {
   opacity: 1;
 }
+
+/* Demo mock cards on placeholder dashboard */
+.demo-post-card {
+  display: block;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.demo-post-card:hover {
+  border-color: var(--accent);
+  background: var(--surface-muted);
+}
+
+.demo-post-preview {
+  font-size: 14px;
+  color: var(--text);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  white-space: pre-line;
+}

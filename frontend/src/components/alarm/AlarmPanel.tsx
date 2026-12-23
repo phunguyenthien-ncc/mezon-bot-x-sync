@@ -1,5 +1,5 @@
 import { AlarmClock, Bell, BellOff, Check, Loader2, Save, UserCheck } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { PostAlarm, UpsertAlarmPayload } from '../../types/post';
 
 const WEEKDAYS: Array<{ value: number; label: string }> = [
@@ -60,9 +60,26 @@ export function AlarmPanel({
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const savedTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
-    if (!alarm) return;
+    return () => {
+      if (savedTimerRef.current !== null) {
+        window.clearTimeout(savedTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!alarm) {
+      setIsEnabled(false);
+      setAlarmTime('09:00');
+      setMode('once');
+      setScheduledDate(getTodayDateString());
+      setRepeatDays([]);
+      setTargetUserId(authorMezonId);
+      return;
+    }
     const nextRepeat = Array.isArray(alarm.repeatDays) ? alarm.repeatDays : [];
     setIsEnabled(alarm.isEnabled);
     setAlarmTime(alarm.alarmTime);
@@ -100,7 +117,7 @@ export function AlarmPanel({
 
     const payload: UpsertAlarmPayload = {
       alarm_time: alarmTime,
-      scheduled_date: mode === 'once' ? scheduledDate : null,
+      scheduled_date: mode === 'once' ? scheduledDate || null : null,
       repeat_days: mode === 'repeat' ? repeatDays : [],
       target_mezon_user_id: targetUserId.trim() || authorMezonId,
       timezone: 'Asia/Ho_Chi_Minh',
@@ -111,7 +128,10 @@ export function AlarmPanel({
       setSaving(true);
       await onSave(payload);
       setSavedNotice(true);
-      window.setTimeout(() => setSavedNotice(false), 2500);
+      if (savedTimerRef.current !== null) {
+        window.clearTimeout(savedTimerRef.current);
+      }
+      savedTimerRef.current = window.setTimeout(() => setSavedNotice(false), 2500);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Không thể lưu cài đặt báo thức.');
     } finally {

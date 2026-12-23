@@ -25,6 +25,8 @@ export function PostStatusActions({
       setSubmitting(true);
       await onUpdateStatus(pendingAction);
       setPendingAction(null);
+    } catch {
+      // Error toast is already handled by parent onUpdateStatus
     } finally {
       setSubmitting(false);
     }

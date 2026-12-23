@@ -1,6 +1,7 @@
 import { AlertTriangle, ArrowLeft, Calendar, Loader2, User } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import { isMockPostId } from '../api/mockPosts';
 import { getPostById, updatePost, upsertPostAlarm } from '../api/posts';
 import { PostStatusActions } from '../components/actions/PostStatusActions';
 import { XWebIntentCard } from '../components/actions/XWebIntentCard';
@@ -41,6 +42,10 @@ export function PostDetailPage() {
     setToast({ id: Date.now(), text, variant });
   }, []);
 
+  const handleCloseToast = useCallback(() => {
+    setToast(null);
+  }, []);
+
   useEffect(() => {
     if (!id) {
       setError('Thiếu mã bài viết.');
@@ -73,28 +78,30 @@ export function PostDetailPage() {
     };
   }, [id]);
 
+  const postId = post?.id;
+
   const handleSaveContent = useCallback(
     async (nextContent: string) => {
-      if (!post) return;
-      const updated = await updatePost(post.id, { final_content: nextContent });
+      if (!postId) return;
+      const updated = await updatePost(postId, { final_content: nextContent });
       setPost(updated);
     },
-    [post],
+    [postId],
   );
 
   const handleSaveUrl = useCallback(
     async (payload: { include_url: boolean; custom_url: string | null }) => {
-      if (!post) return;
-      const updated = await updatePost(post.id, payload);
+      if (!postId) return;
+      const updated = await updatePost(postId, payload);
       setPost(updated);
     },
-    [post],
+    [postId],
   );
 
   const handleSaveAlarm = useCallback(
     async (payload: UpsertAlarmPayload) => {
-      if (!post) return;
-      const savedAlarm = await upsertPostAlarm(post.id, payload);
+      if (!postId) return;
+      const savedAlarm = await upsertPostAlarm(postId, payload);
       setPost((prev) => {
         if (!prev) return prev;
         let nextStatus = prev.status;
@@ -116,14 +123,14 @@ export function PostDetailPage() {
         'success',
       );
     },
-    [post, showToast],
+    [postId, showToast],
   );
 
   const handleUpdateStatus = useCallback(
     async (nextStatus: 'posted' | 'ignored') => {
-      if (!post) return;
+      if (!postId) return;
       try {
-        const updated = await updatePost(post.id, { status: nextStatus });
+        const updated = await updatePost(postId, { status: nextStatus });
         setPost(updated);
         if (nextStatus === 'posted') {
           showToast('Đã đánh dấu bài viết là Đã đăng (tự động tắt báo thức).', 'success');
@@ -137,7 +144,7 @@ export function PostDetailPage() {
         throw err;
       }
     },
-    [post, showToast],
+    [postId, showToast],
   );
 
   if (loading) {
@@ -165,6 +172,9 @@ export function PostDetailPage() {
     );
   }
 
+  const isMockMode = isMockPostId(post.id);
+  const isAlarmDisabled = post.status === 'posted' || post.status === 'ignored';
+
   return (
     <div className="container">
       <div className="page-header">
@@ -174,6 +184,7 @@ export function PostDetailPage() {
         </Link>
 
         <div className="post-meta">
+          {isMockMode && <span className="badge badge-scheduled">Mock Data</span>}
           <span className={`badge badge-${post.status}`}>{STATUS_LABEL[post.status]}</span>
           {post.isDuplicate && <span className="badge badge-duplicate">Nghi trùng lặp</span>}
           <span className="meta-item">
@@ -210,6 +221,7 @@ export function PostDetailPage() {
       <div className="grid-two">
         <div className="stack">
           <PreviewEditor
+            key={`editor-${post.id}`}
             value={finalContent}
             rawContent={post.rawContent}
             onChange={setFinalContent}
@@ -217,6 +229,7 @@ export function PostDetailPage() {
           />
 
           <UrlAttachmentBox
+            key={`url-${post.id}`}
             includeUrl={includeUrl}
             customUrl={customUrl}
             onChange={({ includeUrl: nextInclude, customUrl: nextUrl }) => {
@@ -227,8 +240,9 @@ export function PostDetailPage() {
           />
 
           <AttachmentsGrid
+            key={`att-${post.id}`}
             attachments={post.attachments ?? []}
-            onNotify={(msg) => showToast(msg, 'info')}
+            onNotify={(msg, variant) => showToast(msg, variant ?? 'info')}
           />
         </div>
 
@@ -242,10 +256,12 @@ export function PostDetailPage() {
           />
 
           <AlarmPanel
+            key={`alarm-${post.id}`}
             alarm={post.alarm}
             authorMezonId={post.authorMezonId}
             authorName={post.authorName}
             onSave={handleSaveAlarm}
+            disabled={isAlarmDisabled}
           />
 
           <PostStatusActions
@@ -257,7 +273,7 @@ export function PostDetailPage() {
         </div>
       </div>
 
-      <Toast toast={toast} onClose={() => setToast(null)} />
+      <Toast toast={toast} onClose={handleCloseToast} />
     </div>
   );
 }

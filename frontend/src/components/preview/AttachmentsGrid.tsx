@@ -1,5 +1,5 @@
 import { Check, Copy, Download, FileText, Image as ImageIcon, Loader2 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { buildMediaProxyUrl } from '../../api/posts';
 import type { PostAttachment } from '../../types/post';
 import {
@@ -7,17 +7,28 @@ import {
   downloadAttachment,
   isImageAttachment,
 } from '../../utils/imageClipboard';
+import type { ToastVariant } from '../common/Toast';
 
 interface AttachmentsGridProps {
   attachments: PostAttachment[];
-  onNotify?: (message: string) => void;
+  onNotify?: (message: string, variant?: ToastVariant) => void;
 }
 
 export function AttachmentsGrid({ attachments, onNotify }: AttachmentsGridProps) {
-  const [copyingIdx, setCopyingIdx] = useState<number | null>(null);
+  const [copyingSet, setCopyingSet] = useState<Set<number>>(() => new Set());
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
-  const [downloadingIdx, setDownloadingIdx] = useState<number | null>(null);
+  const [downloadingSet, setDownloadingSet] = useState<Set<number>>(() => new Set());
+  const [brokenImages, setBrokenImages] = useState<Set<number>>(() => new Set());
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const copiedTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+      }
+    };
+  }, []);
 
   if (!attachments || attachments.length === 0) {
     return (
@@ -25,7 +36,9 @@ export function AttachmentsGrid({ attachments, onNotify }: AttachmentsGridProps)
         <div className="section-header" style={{ marginBottom: 0 }}>
           <div>
             <h2 className="section-title">Tệp đính kèm (0)</h2>
-            <p className="section-subtitle">Bài viết này không có ảnh hoặc tệp đính kèm từ Mezon.</p>
+            <p className="section-subtitle">
+              Bài viết này không có ảnh hoặc tệp đính kèm từ Mezon.
+            </p>
           </div>
         </div>
       </section>
@@ -34,35 +47,49 @@ export function AttachmentsGrid({ attachments, onNotify }: AttachmentsGridProps)
 
   const handleCopy = async (attachment: PostAttachment, idx: number) => {
     setErrorMsg(null);
-    setCopyingIdx(idx);
+    setCopyingSet((prev) => new Set(prev).add(idx));
     try {
       await copyImageToClipboard(attachment.url);
       setCopiedIdx(idx);
-      onNotify?.(`Đã copy ảnh "${attachment.filename}" vào Clipboard! Bạn có thể Ctrl+V vào X.`);
-      window.setTimeout(() => {
+      onNotify?.(
+        `Đã copy ảnh "${attachment.filename}" vào Clipboard! Bạn có thể Ctrl+V vào X.`,
+        'success',
+      );
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+      }
+      copiedTimerRef.current = window.setTimeout(() => {
         setCopiedIdx((prev) => (prev === idx ? null : prev));
       }, 2200);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Không thể copy ảnh vào Clipboard.';
       setErrorMsg(msg);
-      onNotify?.(msg);
+      onNotify?.(msg, 'error');
     } finally {
-      setCopyingIdx(null);
+      setCopyingSet((prev) => {
+        const next = new Set(prev);
+        next.delete(idx);
+        return next;
+      });
     }
   };
 
   const handleDownload = async (attachment: PostAttachment, idx: number) => {
     setErrorMsg(null);
-    setDownloadingIdx(idx);
+    setDownloadingSet((prev) => new Set(prev).add(idx));
     try {
       await downloadAttachment(attachment);
-      onNotify?.(`Đang tải xuống "${attachment.filename}".`);
+      onNotify?.(`Đang tải xuống "${attachment.filename}".`, 'info');
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Không thể tải tệp xuống.';
       setErrorMsg(msg);
-      onNotify?.(msg);
+      onNotify?.(msg, 'error');
     } finally {
-      setDownloadingIdx(null);
+      setDownloadingSet((prev) => {
+        const next = new Set(prev);
+        next.delete(idx);
+        return next;
+      });
     }
   };
 
@@ -91,19 +118,25 @@ export function AttachmentsGrid({ attachments, onNotify }: AttachmentsGridProps)
         {attachments.map((att, idx) => {
           const isImg = isImageAttachment(att);
           const proxySrc = buildMediaProxyUrl(att.url);
-          const isCopying = copyingIdx === idx;
+          const isCopying = copyingSet.has(idx);
           const isCopied = copiedIdx === idx;
-          const isDownloading = downloadingIdx === idx;
+          const isDownloading = downloadingSet.has(idx);
+          const isBroken = brokenImages.has(idx);
 
           return (
             <div key={`${att.url}-${idx}`} className="attachment-card">
               <div className="attachment-thumb">
-                {isImg ? (
-                  <img src={proxySrc} alt={att.filename} loading="lazy" />
+                {isImg && !isBroken ? (
+                  <img
+                    src={proxySrc}
+                    alt={att.filename}
+                    loading="lazy"
+                    onError={() => setBrokenImages((prev) => new Set(prev).add(idx))}
+                  />
                 ) : (
                   <div className="attachment-file-placeholder">
                     <FileText size={28} />
-                    <span>{att.mime_type || 'file'}</span>
+                    <span>{isBroken ? 'Không tải được ảnh' : att.mime_type || 'file'}</span>
                   </div>
                 )}
               </div>

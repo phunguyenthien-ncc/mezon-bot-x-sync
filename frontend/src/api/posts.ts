@@ -1,6 +1,13 @@
 import type { Post, PostAlarm, UpdatePostPayload, UpsertAlarmPayload } from '../types/post';
+import {
+  getMockPostById,
+  isMockPostId,
+  updateMockPost,
+  upsertMockPostAlarm,
+} from './mockPosts';
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? '';
+const FORCE_MOCK_API = import.meta.env.VITE_USE_MOCK_API === 'true';
 
 async function parseErrorMessage(response: Response): Promise<string> {
   try {
@@ -45,18 +52,27 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   return (await response.json()) as T;
 }
 
-export function getPostById(id: string): Promise<Post> {
+export async function getPostById(id: string): Promise<Post> {
+  if (FORCE_MOCK_API || isMockPostId(id)) {
+    return getMockPostById(id);
+  }
   return requestJson<Post>(`/api/posts/${encodeURIComponent(id)}`);
 }
 
-export function updatePost(id: string, payload: UpdatePostPayload): Promise<Post> {
+export async function updatePost(id: string, payload: UpdatePostPayload): Promise<Post> {
+  if (FORCE_MOCK_API || isMockPostId(id)) {
+    return updateMockPost(id, payload);
+  }
   return requestJson<Post>(`/api/posts/${encodeURIComponent(id)}`, {
     method: 'PATCH',
     body: JSON.stringify(payload),
   });
 }
 
-export function upsertPostAlarm(id: string, payload: UpsertAlarmPayload): Promise<PostAlarm> {
+export async function upsertPostAlarm(id: string, payload: UpsertAlarmPayload): Promise<PostAlarm> {
+  if (FORCE_MOCK_API || isMockPostId(id)) {
+    return upsertMockPostAlarm(id, payload);
+  }
   return requestJson<PostAlarm>(`/api/posts/${encodeURIComponent(id)}/alarm`, {
     method: 'PUT',
     body: JSON.stringify(payload),
@@ -64,6 +80,9 @@ export function upsertPostAlarm(id: string, payload: UpsertAlarmPayload): Promis
 }
 
 export function buildMediaProxyUrl(sourceUrl: string): string {
+  if (sourceUrl.startsWith('data:') || sourceUrl.startsWith('blob:')) {
+    return sourceUrl;
+  }
   const params = new URLSearchParams({ url: sourceUrl });
   return `${API_BASE}/api/media/proxy?${params.toString()}`;
 }

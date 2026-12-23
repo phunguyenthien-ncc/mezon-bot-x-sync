@@ -26,12 +26,15 @@ export function PreviewEditor({
     'idle',
   );
   const [saveError, setSaveError] = useState<string | null>(null);
+
   const lastSavedRef = useRef<string>(value);
+  const latestValueRef = useRef<string>(value);
+  const onSaveRef = useRef(onSave);
+  const saveSeqRef = useRef(0);
   const debounceRef = useRef<number | null>(null);
 
-  useEffect(() => {
-    lastSavedRef.current = value;
-  }, [rawContent]);
+  latestValueRef.current = value;
+  onSaveRef.current = onSave;
 
   useEffect(() => {
     if (value === lastSavedRef.current) {
@@ -45,15 +48,21 @@ export function PreviewEditor({
       window.clearTimeout(debounceRef.current);
     }
 
+    const valueSnapshot = value;
     debounceRef.current = window.setTimeout(async () => {
+      const seq = ++saveSeqRef.current;
       try {
         setSaveState('saving');
-        await onSave(value);
-        lastSavedRef.current = value;
-        setSaveState('saved');
+        await onSaveRef.current(valueSnapshot);
+        lastSavedRef.current = valueSnapshot;
+        if (seq === saveSeqRef.current && latestValueRef.current === valueSnapshot) {
+          setSaveState('saved');
+        }
       } catch (err) {
-        setSaveState('error');
-        setSaveError(err instanceof Error ? err.message : 'Không thể lưu nội dung');
+        if (seq === saveSeqRef.current) {
+          setSaveState('error');
+          setSaveError(err instanceof Error ? err.message : 'Không thể lưu nội dung');
+        }
       }
     }, 650);
 
@@ -62,7 +71,7 @@ export function PreviewEditor({
         window.clearTimeout(debounceRef.current);
       }
     };
-  }, [value, onSave]);
+  }, [value]);
 
   const charCount = countPostCharacters(value);
   const isOverLimit = charCount > X_MAX_CHAR_COUNT;
@@ -73,15 +82,21 @@ export function PreviewEditor({
       window.clearTimeout(debounceRef.current);
       debounceRef.current = null;
     }
+    const valueSnapshot = value;
+    const seq = ++saveSeqRef.current;
     try {
       setSaveState('saving');
       setSaveError(null);
-      await onSave(value);
-      lastSavedRef.current = value;
-      setSaveState('saved');
+      await onSaveRef.current(valueSnapshot);
+      lastSavedRef.current = valueSnapshot;
+      if (seq === saveSeqRef.current && latestValueRef.current === valueSnapshot) {
+        setSaveState('saved');
+      }
     } catch (err) {
-      setSaveState('error');
-      setSaveError(err instanceof Error ? err.message : 'Không thể lưu nội dung');
+      if (seq === saveSeqRef.current) {
+        setSaveState('error');
+        setSaveError(err instanceof Error ? err.message : 'Không thể lưu nội dung');
+      }
     }
   };
 
