@@ -4,6 +4,7 @@ import { Link, useParams } from 'react-router-dom';
 import { apiClient, buildMediaProxyUrl } from '../api/client';
 import { DownloadAllButton } from '../components/DownloadAllButton';
 import { PreviewEditor } from '../components/preview/PreviewEditor';
+import { UrlAttachmentBox } from '../components/preview/UrlAttachmentBox';
 import type { Post, PostStatus } from '../types/post';
 
 const STATUS_LABELS: Record<PostStatus, string> = {
@@ -21,6 +22,8 @@ export function PostPreviewPage() {
 function PostPreviewContent({ id }: { id?: string }) {
   const [post, setPost] = useState<Post | null>(null);
   const [finalContent, setFinalContent] = useState('');
+  const [includeUrl, setIncludeUrl] = useState(false);
+  const [customUrl, setCustomUrl] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -44,6 +47,8 @@ function PostPreviewContent({ id }: { id?: string }) {
         if (!cancelled) {
           setPost(data);
           setFinalContent(data.finalContent);
+          setIncludeUrl(data.includeUrl);
+          setCustomUrl(data.customUrl ?? '');
         }
       })
       .catch((err: unknown) => {
@@ -89,6 +94,16 @@ function PostPreviewContent({ id }: { id?: string }) {
     setPost((current) => current ? { ...current, finalContent: updated.finalContent } : current);
   };
 
+  const saveUrl = async (payload: { include_url: boolean; custom_url: string | null }) => {
+    if (!id) return;
+    const updated = await apiClient.updatePost(id, payload);
+    setPost((current) =>
+      current
+        ? { ...current, includeUrl: updated.includeUrl, customUrl: updated.customUrl }
+        : current,
+    );
+  };
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
@@ -113,6 +128,15 @@ function PostPreviewContent({ id }: { id?: string }) {
             rawContent={post.rawContent}
             onChange={setFinalContent}
             onSave={saveContent}
+          />
+          <UrlAttachmentBox
+            includeUrl={includeUrl}
+            customUrl={customUrl}
+            onChange={({ includeUrl: nextInclude, customUrl: nextUrl }) => {
+              setIncludeUrl(nextInclude);
+              setCustomUrl(nextUrl);
+            }}
+            onSave={saveUrl}
           />
           {attachments.length > 0 && (
             <section className="card">
