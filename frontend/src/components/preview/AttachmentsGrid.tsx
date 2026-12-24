@@ -1,12 +1,13 @@
 import { Check, Copy, Download, FileText, Image as ImageIcon, Loader2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { buildMediaProxyUrl } from '../../api/posts';
+import { buildMediaProxyUrl } from '../../api/client';
 import type { PostAttachment } from '../../types/post';
 import {
   copyImageToClipboard,
   downloadAttachment,
   isImageAttachment,
 } from '../../utils/imageClipboard';
+import { DownloadAllButton } from '../DownloadAllButton';
 
 interface AttachmentsGridProps {
   attachments: PostAttachment[];
@@ -105,6 +106,18 @@ export function AttachmentsGrid({ attachments, onNotify }: AttachmentsGridProps)
             vào khung soạn thảo X.
           </p>
         </div>
+
+        <DownloadAllButton
+          attachments={attachments}
+          onComplete={({ succeeded, failed }) => {
+            onNotify?.(
+              failed > 0
+                ? `Đã tải ${succeeded}/${attachments.length} tệp (${failed} lỗi)`
+                : `Đã tải xong ${succeeded} tệp đính kèm`,
+              failed > 0 ? 'error' : 'success',
+            );
+          }}
+        />
       </div>
 
       {errorMsg && (

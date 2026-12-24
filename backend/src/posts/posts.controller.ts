@@ -3,9 +3,11 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
   Param,
   ParseUUIDPipe,
   Patch,
+  Post,
   Query,
 } from '@nestjs/common';
 import { PostStatus } from '@prisma/client';
@@ -65,6 +67,16 @@ const updatePostSchema = z
     { message: 'Cần cung cấp ít nhất một trường để cập nhật' },
   );
 
+const bulkDeleteQueueSchema = z
+  .object({
+    ids: z.array(z.string().uuid()).min(1).max(100).optional(),
+    all: z.boolean().optional(),
+    status: z.enum([PostStatus.pending, PostStatus.scheduled]).optional(),
+  })
+  .refine((data) => Boolean(data.ids?.length) !== Boolean(data.all), {
+    message: 'Cần cung cấp danh sách ids hoặc all=true (không truyền đồng thời cả hai)',
+  });
+
 @Controller('api/posts')
 export class PostsController {
   constructor(private readonly postsService: PostsService) {}
@@ -83,6 +95,17 @@ export class PostsController {
       isDuplicate: parsed.data.is_duplicate,
       search: parsed.data.search,
     });
+  }
+
+  @Post('bulk-delete')
+  @HttpCode(200)
+  async bulkDeleteQueue(@Body() rawBody: unknown) {
+    const parsed = bulkDeleteQueueSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      throw new BadRequestException(parsed.error.flatten());
+    }
+
+    return this.postsService.bulkDeleteQueuePosts(parsed.data);
   }
 
   @Get(':id')
