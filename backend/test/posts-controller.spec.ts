@@ -8,6 +8,7 @@ describe('PostsController (MX-06)', () => {
     listPosts: jest.fn(),
     getPostById: jest.fn(),
     updatePost: jest.fn(),
+    bulkDeleteQueuePosts: jest.fn(),
   });
 
   it('uses default pagination when no query params are provided', async () => {
@@ -121,6 +122,54 @@ describe('PostsController (MX-06)', () => {
         controller.update(postId, { custom_url: 'javascript:alert(1)' }),
       ).rejects.toThrow(BadRequestException);
       await expect(controller.update(postId, { status: 'archived' })).rejects.toThrow(
+        BadRequestException,
+      );
+    });
+  });
+
+  describe('POST /api/posts/bulk-delete', () => {
+    it('deletes selected queued post ids', async () => {
+      const service = createMockService();
+      const ids = ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222'];
+      service.bulkDeleteQueuePosts.mockResolvedValue({ deletedCount: 2 });
+
+      const controller = new PostsController(service as unknown as PostsService);
+      const result = await controller.bulkDeleteQueue({ ids });
+
+      expect(result).toEqual({ deletedCount: 2 });
+      expect(service.bulkDeleteQueuePosts).toHaveBeenCalledWith({ ids });
+    });
+
+    it('deletes all queued posts with optional queue status filter', async () => {
+      const service = createMockService();
+      service.bulkDeleteQueuePosts.mockResolvedValue({ deletedCount: 5 });
+
+      const controller = new PostsController(service as unknown as PostsService);
+      const result = await controller.bulkDeleteQueue({ all: true, status: 'pending' });
+
+      expect(result).toEqual({ deletedCount: 5 });
+      expect(service.bulkDeleteQueuePosts).toHaveBeenCalledWith({
+        all: true,
+        status: PostStatus.pending,
+      });
+    });
+
+    it('rejects invalid payloads (empty, non-uuid, both ids and all, non-queue status)', async () => {
+      const service = createMockService();
+      const controller = new PostsController(service as unknown as PostsService);
+
+      await expect(controller.bulkDeleteQueue({})).rejects.toThrow(BadRequestException);
+      await expect(controller.bulkDeleteQueue({ ids: [] })).rejects.toThrow(BadRequestException);
+      await expect(controller.bulkDeleteQueue({ ids: ['not-a-uuid'] })).rejects.toThrow(
+        BadRequestException,
+      );
+      await expect(
+        controller.bulkDeleteQueue({
+          ids: ['11111111-1111-4111-8111-111111111111'],
+          all: true,
+        }),
+      ).rejects.toThrow(BadRequestException);
+      await expect(controller.bulkDeleteQueue({ all: true, status: 'posted' })).rejects.toThrow(
         BadRequestException,
       );
     });
