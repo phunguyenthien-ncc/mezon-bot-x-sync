@@ -1,9 +1,28 @@
 export const X_WEB_INTENT_BASE_URL = 'https://x.com/intent/tweet';
+export const X_MAX_CHAR_COUNT = 280;
+
+export function countPostCharacters(text: string): number {
+  return Array.from(text).length;
+}
 
 export interface BuildXWebIntentOptions {
   text: string;
   includeUrl?: boolean;
   customUrl?: string | null;
+}
+
+export function countTotalXCharacters({
+  text,
+  includeUrl = false,
+  customUrl = null,
+}: BuildXWebIntentOptions): number {
+  const textLen = countPostCharacters(text);
+  const trimmedUrl = customUrl?.trim() ?? '';
+  if (!includeUrl || trimmedUrl.length === 0) {
+    return textLen;
+  }
+  const separator = text.trim().length > 0 ? 1 : 0;
+  return textLen + separator + countPostCharacters(trimmedUrl);
 }
 
 export function buildXWebIntentUrl({

@@ -21,7 +21,9 @@ export class AlarmsCronService {
     if (this.running) return;
     this.running = true;
     try {
-      await this.processDueAlarms(new Date());
+      const now = new Date();
+      await this.processDueAlarms(now);
+      await this.processDueFixedAlarms(now);
     } catch (error) {
       this.logger.error(`AlarmsCron execution failed: ${describeError(error)}`);
     } finally {
@@ -86,6 +88,53 @@ export class AlarmsCronService {
             : alarm.targetMezonUserId,
         postId: alarm.post.id,
         previewText: alarm.post.finalContent || alarm.post.rawContent,
+      });
+
+      if (sent) {
+        triggeredCount += 1;
+      }
+    }
+
+    return triggeredCount;
+  }
+
+  async processDueFixedAlarms(now: Date): Promise<number> {
+    const fixedAlarms = await this.prisma.fixedAlarm.findMany({
+      where: { isEnabled: true },
+    });
+
+    let triggeredCount = 0;
+
+    for (const alarm of fixedAlarms) {
+      const tz = alarm.timezone || 'Asia/Ho_Chi_Minh';
+      const zoned = getZonedNow(now, tz);
+
+      if (alarm.alarmTime !== zoned.hhmm) {
+        continue;
+      }
+
+      const repeatDays = Array.isArray(alarm.repeatDays)
+        ? alarm.repeatDays.filter((d): d is number => typeof d === 'number')
+        : [];
+
+      if (repeatDays.length > 0 && !repeatDays.includes(zoned.dayOfWeek)) {
+        continue;
+      }
+
+      if (alarm.lastTriggeredAt && isSameMinuteInTimezone(alarm.lastTriggeredAt, now, tz)) {
+        continue;
+      }
+
+      await this.prisma.fixedAlarm.update({
+        where: { id: alarm.id },
+        data: { lastTriggeredAt: now },
+      });
+
+      const sent = await this.mezonBot.sendFixedAlarmDm({
+        targetMezonUserId: alarm.targetMezonUserId,
+        targetUsername: alarm.targetUsername,
+        alarmTime: alarm.alarmTime,
+        note: alarm.note,
       });
 
       if (sent) {

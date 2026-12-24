@@ -1,5 +1,10 @@
-import { ExternalLink, Send } from 'lucide-react';
-import { buildXWebIntentUrl, openXWebIntent } from '../../utils/xWebIntent';
+import { AlertTriangle, ExternalLink, Send } from 'lucide-react';
+import {
+  buildXWebIntentUrl,
+  countTotalXCharacters,
+  openXWebIntent,
+  X_MAX_CHAR_COUNT,
+} from '../../utils/xWebIntent';
 
 interface XWebIntentCardProps {
   text: string;
@@ -22,9 +27,13 @@ export function XWebIntentCard({
     customUrl,
   });
 
-  const canPublish = text.trim().length > 0 || (includeUrl && customUrl.trim().length > 0);
+  const totalChars = countTotalXCharacters({ text, includeUrl, customUrl });
+  const isOverLimit = totalChars > X_MAX_CHAR_COUNT;
+  const hasContent = text.trim().length > 0 || (includeUrl && customUrl.trim().length > 0);
+  const canPublish = hasContent && !isOverLimit;
 
   const handlePublish = () => {
+    if (!canPublish) return;
     const openedUrl = openXWebIntent({
       text,
       includeUrl,
@@ -54,6 +63,16 @@ export function XWebIntentCard({
         Đăng lên X
         <ExternalLink size={14} />
       </button>
+
+      {isOverLimit && (
+        <div className="alert alert-warning" role="alert" style={{ marginTop: 10 }}>
+          <AlertTriangle size={16} />
+          <span>
+            Nội dung + link đang vượt quá giới hạn {X_MAX_CHAR_COUNT} ký tự ({totalChars}/
+            {X_MAX_CHAR_COUNT}). Hãy rút gọn trước khi đăng lên X.
+          </span>
+        </div>
+      )}
 
       {attachmentCount > 0 && (
         <p className="field-hint text-muted" style={{ marginTop: 10 }}>

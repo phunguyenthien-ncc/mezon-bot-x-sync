@@ -1,11 +1,8 @@
 import { AlertTriangle, Check, Loader2, RotateCcw, Save } from 'lucide-react';
+import { countPostCharacters, X_MAX_CHAR_COUNT } from '../../utils/xWebIntent';
 import { useDraftSave } from './useDraftSave';
 
-export const X_MAX_CHAR_COUNT = 280;
-
-export function countPostCharacters(text: string): number {
-  return Array.from(text).length;
-}
+export { countPostCharacters, X_MAX_CHAR_COUNT };
 
 interface PreviewEditorProps {
   value: string;

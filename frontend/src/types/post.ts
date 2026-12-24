@@ -94,3 +94,71 @@ export interface BulkDeleteQueuePayload {
 export interface BulkDeleteQueueResponse {
   deletedCount: number;
 }
+
+export interface MezonContact {
+  id: string;
+  username: string;
+  mezonUserId: string;
+  createdAt: string;
+}
+
+export interface UpsertContactPayload {
+  username: string;
+  mezon_user_id: string;
+}
+
+export interface FixedAlarm {
+  id: string;
+  alarmTime: string;
+  repeatDays: number[];
+  timezone: string;
+  contactId: string | null;
+  targetMezonUserId: string;
+  targetUsername: string;
+  note: string | null;
+  isEnabled: boolean;
+  lastTriggeredAt: string | null;
+  createdAt: string;
+  contact?: MezonContact | null;
+}
+
+export interface CreateFixedAlarmPayload {
+  alarm_time: string;
+  repeat_days?: number[];
+  timezone?: string;
+  contact_id?: string | null;
+  target_mezon_user_id: string;
+  target_username: string;
+  note?: string | null;
+  is_enabled?: boolean;
+}
+
+export interface UpdateFixedAlarmPayload {
+  alarm_time?: string;
+  repeat_days?: number[];
+  contact_id?: string | null;
+  target_mezon_user_id?: string;
+  target_username?: string;
+  note?: string | null;
+  is_enabled?: boolean;
+}
+
+export interface BulkCreateFixedAlarmsPayload {
+  alarm_times: string[];
+  repeat_days?: number[];
+  timezone?: string;
+  contacts: Array<{
+    contact_id?: string | null;
+    target_mezon_user_id: string;
+    target_username: string;
+  }>;
+  note?: string | null;
+  is_enabled?: boolean;
+}
+
+export interface BulkAssignFixedAlarmsPayload {
+  ids: string[];
+  contact_id?: string | null;
+  target_mezon_user_id: string;
+  target_username: string;
+}
