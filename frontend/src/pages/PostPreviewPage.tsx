@@ -1,12 +1,13 @@
-import { AlertTriangle, AlarmClock, ArrowLeft } from 'lucide-react';
+import { AlertTriangle, ArrowLeft } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { apiClient } from '../api/client';
 import { XWebIntentCard } from '../components/actions/XWebIntentCard';
+import { AlarmPanel } from '../components/alarm/AlarmPanel';
 import { AttachmentsGrid } from '../components/preview/AttachmentsGrid';
 import { PreviewEditor } from '../components/preview/PreviewEditor';
 import { UrlAttachmentBox } from '../components/preview/UrlAttachmentBox';
-import type { Post, PostStatus } from '../types/post';
+import type { Post, PostStatus, UpsertAlarmPayload } from '../types/post';
 
 const STATUS_LABELS: Record<PostStatus, string> = {
   pending: 'Chờ đăng',
@@ -105,6 +106,30 @@ function PostPreviewContent({ id }: { id?: string }) {
     );
   };
 
+  const saveAlarm = async (payload: UpsertAlarmPayload) => {
+    if (!id) return;
+    const savedAlarm = await apiClient.upsertAlarm(id, payload);
+    setPost((current) => {
+      if (!current) return current;
+      let nextStatus = current.status;
+      if (savedAlarm.isEnabled && current.status === 'pending') {
+        nextStatus = 'scheduled';
+      } else if (!savedAlarm.isEnabled && current.status === 'scheduled') {
+        nextStatus = 'pending';
+      }
+      return {
+        ...current,
+        status: nextStatus,
+        alarm: savedAlarm,
+      };
+    });
+    showToast(
+      savedAlarm.isEnabled
+        ? `Đã bật báo thức lúc ${savedAlarm.alarmTime}.`
+        : 'Đã lưu và tắt báo thức.',
+    );
+  };
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
@@ -154,19 +179,13 @@ function PostPreviewContent({ id }: { id?: string }) {
             onOpened={() => showToast('Đã mở khung soạn thảo X trong tab mới.')}
           />
 
-          <aside className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600, fontSize: 15 }}>
-              <AlarmClock size={16} /> Thông tin lịch hẹn & Thao tác
-            </div>
-            {post.alarm ? (
-              <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>
-                Giờ báo thức: <strong>{post.alarm.alarmTime}</strong> ({post.alarm.timezone}) —{' '}
-                {post.alarm.isEnabled ? 'Đang bật' : 'Đang tắt'}
-              </div>
-            ) : (
-              <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>Chưa thiết lập báo thức.</div>
-            )}
-          </aside>
+          <AlarmPanel
+            alarm={post.alarm ?? null}
+            authorMezonId={post.authorMezonId}
+            authorName={post.authorName}
+            onSave={saveAlarm}
+            disabled={post.status === 'posted' || post.status === 'ignored'}
+          />
         </div>
       </div>
       {toast && <div className="toast">{toast}</div>}
