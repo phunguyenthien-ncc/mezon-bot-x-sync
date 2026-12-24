@@ -143,8 +143,8 @@ export function DashboardPage() {
       setSelectedIds([]);
       showToast(
         result.deletedCount > 0
-          ? `Đã xóa ${result.deletedCount} bài viết khỏi queue`
-          : 'Không có bài viết nào trong queue để xóa',
+          ? `Đã xóa ${result.deletedCount} bài viết khỏi danh sách chờ`
+          : 'Không có bài viết chờ đăng nào để xóa',
       );
       if (page > 1 && (confirmMode === 'all' || selectedIds.length >= posts.length)) {
         setPage(1);
@@ -257,7 +257,7 @@ export function DashboardPage() {
       </section>
 
       {canShowQueueActions && (queuedPostsOnPage.length > 0 || selectedIds.length > 0) && (
-        <section className="card bulk-bar" aria-label="Thao tác hàng loạt với queue">
+        <section className="card bulk-bar" aria-label="Thao tác hàng loạt bài chờ đăng">
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
             {queuedPostsOnPage.length > 0 && (
               <label
@@ -275,7 +275,7 @@ export function DashboardPage() {
                   checked={allQueuedOnPageSelected}
                   onChange={toggleSelectAllOnPage}
                 />
-                <span>Chọn tất cả ở trang này ({queuedPostsOnPage.length} bài trong queue)</span>
+                <span>Chọn tất cả trang này ({queuedPostsOnPage.length} bài chờ đăng)</span>
               </label>
             )}
 
@@ -316,7 +316,7 @@ export function DashboardPage() {
             <Trash2 size={14} />{' '}
             {isQueueStatusFilter(statusFilter)
               ? `Xóa tất cả ${STATUS_LABELS[statusFilter]}`
-              : 'Xóa toàn bộ queue'}
+              : 'Xóa tất cả bài chờ đăng'}
           </button>
         </section>
       )}
@@ -506,14 +506,14 @@ export function DashboardPage() {
         >
           <div className="modal-dialog" onClick={(event) => event.stopPropagation()}>
             <h2 id="bulk-delete-title" style={{ margin: '0 0 8px', fontSize: 18 }}>
-              Xác nhận xóa bài viết trong queue
+              Xác nhận xóa bài viết chờ đăng
             </h2>
             <p style={{ margin: '0 0 18px', fontSize: 14, color: 'var(--text-muted)' }}>
               {confirmMode === 'all'
-                ? `Bạn có chắc chắn muốn xóa toàn bộ bài viết đang ở queue${
+                ? `Bạn có chắc chắn muốn xóa tất cả bài viết đang chờ đăng${
                     isQueueStatusFilter(statusFilter) ? ` (${STATUS_LABELS[statusFilter]})` : ''
                   }? Hành động này không thể hoàn tác.`
-                : `Bạn có chắc chắn muốn xóa ${selectedIds.length} bài viết đã chọn khỏi queue? Hành động này không thể hoàn tác.`}
+                : `Bạn có chắc chắn muốn xóa ${selectedIds.length} bài viết đã chọn? Hành động này không thể hoàn tác.`}
             </p>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
               <button

@@ -1,0 +1,979 @@
+import {
+  AlarmClock,
+  Bell,
+  BellOff,
+  Loader2,
+  Plus,
+  Send,
+  Trash2,
+  UserCheck,
+  UserPlus,
+  Users,
+} from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { apiClient } from '../api/client';
+import { Toast, type ToastMessage, type ToastVariant } from '../components/common/Toast';
+import type { FixedAlarm, MezonContact } from '../types/post';
+
+const DEFAULT_PRESET_TIMES = ['07:00', '09:00', '11:00', '14:00', '17:00', '20:00'];
+
+const WEEKDAYS: Array<{ value: number; label: string }> = [
+  { value: 1, label: 'T2' },
+  { value: 2, label: 'T3' },
+  { value: 3, label: 'T4' },
+  { value: 4, label: 'T5' },
+  { value: 5, label: 'T6' },
+  { value: 6, label: 'T7' },
+  { value: 0, label: 'CN' },
+];
+
+const WEEKDAY_MAP: Record<number, string> = {
+  0: 'CN',
+  1: 'T2',
+  2: 'T3',
+  3: 'T4',
+  4: 'T5',
+  5: 'T6',
+  6: 'T7',
+};
+
+export function ScheduleSettingsPage() {
+  const [contacts, setContacts] = useState<MezonContact[]>([]);
+  const [fixedAlarms, setFixedAlarms] = useState<FixedAlarm[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [toast, setToast] = useState<ToastMessage | null>(null);
+
+  // Contact form
+  const [contactUsername, setContactUsername] = useState('');
+  const [contactUserId, setContactUserId] = useState('');
+  const [savingContact, setSavingContact] = useState(false);
+
+  // Batch Fixed Alarm form
+  const [availableTimes, setAvailableTimes] = useState<string[]>(DEFAULT_PRESET_TIMES);
+  const [selectedTimes, setSelectedTimes] = useState<string[]>(['07:00', '09:00', '11:00']);
+  const [customTimeInput, setCustomTimeInput] = useState('08:00');
+  const [repeatMode, setRepeatMode] = useState<'daily' | 'weekdays'>('daily');
+  const [repeatDays, setRepeatDays] = useState<number[]>([]);
+  const [selectedContactIds, setSelectedContactIds] = useState<string[]>([]);
+  const [alarmNote, setAlarmNote] = useState('');
+  const [savingAlarm, setSavingAlarm] = useState(false);
+
+  // Bulk assign & test DM
+  const [selectedAlarmIds, setSelectedAlarmIds] = useState<string[]>([]);
+  const [bulkAssignContactId, setBulkAssignContactId] = useState<string>('');
+  const [bulkAssigning, setBulkAssigning] = useState(false);
+  const [testingDmId, setTestingDmId] = useState<string | null>(null);
+
+  const showToast = useCallback((text: string, variant: ToastVariant = 'info') => {
+    setToast({ id: Date.now(), text, variant });
+  }, []);
+
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [contactsData, alarmsData] = await Promise.all([
+        apiClient.listContacts(),
+        apiClient.listFixedAlarms(),
+      ]);
+      setContacts(contactsData);
+      setFixedAlarms(alarmsData);
+      setSelectedContactIds((prev) => {
+        const valid = prev.filter((id) => contactsData.some((c) => c.id === id));
+        if (valid.length > 0) return valid;
+        return contactsData[0] ? [contactsData[0].id] : [];
+      });
+      setBulkAssignContactId((prev) => {
+        if (prev && contactsData.some((c) => c.id === prev)) return prev;
+        return contactsData[0]?.id ?? '';
+      });
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Không tải được dữ liệu danh bạ & lịch cố định',
+        'error',
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [showToast]);
+
+  useEffect(() => {
+    void loadData();
+  }, [loadData]);
+
+  const handleAddContact = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const username = contactUsername.trim();
+    const mezonUserId = contactUserId.trim();
+    if (!username || !mezonUserId) {
+      showToast('Vui lòng nhập đầy đủ Username và Mezon User ID.', 'error');
+      return;
+    }
+
+    setSavingContact(true);
+    try {
+      const saved = await apiClient.upsertContact({ username, mezon_user_id: mezonUserId });
+      setContacts((prev) => {
+        const filtered = prev.filter((c) => c.id !== saved.id);
+        return [...filtered, saved].sort((a, b) => a.username.localeCompare(b.username, 'vi'));
+      });
+      setSelectedContactIds((prev) => (prev.includes(saved.id) ? prev : [...prev, saved.id]));
+      setBulkAssignContactId((prev) => prev || saved.id);
+      setContactUsername('');
+      setContactUserId('');
+      showToast(
+        `Đã thêm @${saved.username} vào danh sách nhân sự`,
+        'success',
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Không thể lưu người nhận', 'error');
+    } finally {
+      setSavingContact(false);
+    }
+  };
+
+  const handleDeleteContact = async (contact: MezonContact) => {
+    try {
+      await apiClient.deleteContact(contact.id);
+      setContacts((prev) => prev.filter((c) => c.id !== contact.id));
+      setSelectedContactIds((prev) => prev.filter((id) => id !== contact.id));
+      showToast(`Đã xóa @${contact.username} khỏi danh sách nhân sự`, 'info');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Không thể xóa người nhận', 'error');
+    }
+  };
+
+  const toggleTimeChip = (time: string) => {
+    setSelectedTimes((prev) =>
+      prev.includes(time) ? prev.filter((t) => t !== time) : [...prev, time].sort(),
+    );
+  };
+
+  const handleAddCustomTime = () => {
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(customTimeInput)) {
+      showToast('Giờ phải đúng định dạng HH:mm.', 'error');
+      return;
+    }
+    if (!availableTimes.includes(customTimeInput)) {
+      setAvailableTimes((prev) => [...prev, customTimeInput].sort());
+    }
+    if (!selectedTimes.includes(customTimeInput)) {
+      setSelectedTimes((prev) => [...prev, customTimeInput].sort());
+    }
+  };
+
+  const handleRemoveTimeChip = (time: string) => {
+    setAvailableTimes((prev) => prev.filter((t) => t !== time));
+    setSelectedTimes((prev) => prev.filter((t) => t !== time));
+  };
+
+  const toggleRepeatDay = (day: number) => {
+    setRepeatDays((prev) =>
+      prev.includes(day) ? prev.filter((d) => d !== day) : [...prev, day].sort((a, b) => a - b),
+    );
+  };
+
+  const toggleContactSelection = (contactId: string) => {
+    setSelectedContactIds((prev) =>
+      prev.includes(contactId) ? prev.filter((id) => id !== contactId) : [...prev, contactId],
+    );
+  };
+
+  const handleBulkCreateFixedAlarms = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (selectedTimes.length === 0) {
+      showToast('Vui lòng chọn ít nhất 1 khung giờ.', 'error');
+      return;
+    }
+    if (repeatMode === 'weekdays' && repeatDays.length === 0) {
+      showToast('Vui lòng chọn ít nhất 1 thứ (T2–CN) hoặc chọn Hằng ngày.', 'error');
+      return;
+    }
+
+    const chosenContacts = contacts.filter((c) => selectedContactIds.includes(c.id));
+    if (chosenContacts.length === 0) {
+      showToast('Vui lòng thêm và chọn ít nhất 1 người nhận trong Danh bạ.', 'error');
+      return;
+    }
+
+    setSavingAlarm(true);
+    try {
+      const result = await apiClient.bulkCreateFixedAlarms({
+        alarm_times: selectedTimes,
+        repeat_days: repeatMode === 'daily' ? [] : repeatDays,
+        timezone: 'Asia/Ho_Chi_Minh',
+        contacts: chosenContacts.map((c) => ({
+          contact_id: c.id,
+          target_mezon_user_id: c.mezonUserId,
+          target_username: c.username,
+        })),
+        note: alarmNote.trim() || null,
+        is_enabled: true,
+      });
+
+      if (result.createdCount > 0) {
+        setFixedAlarms((prev) =>
+          [...prev, ...result.created].sort((a, b) => a.alarmTime.localeCompare(b.alarmTime)),
+        );
+        showToast(`Đã tạo ${result.createdCount} khung giờ báo thức cố định`, 'success');
+      } else {
+        showToast('Các khung giờ cho người nhận đã chọn đều đã tồn tại.', 'info');
+      }
+      setAlarmNote('');
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Không thể tạo giờ báo thức cố định',
+        'error',
+      );
+    } finally {
+      setSavingAlarm(false);
+    }
+  };
+
+  const handleToggleFixedAlarm = async (alarm: FixedAlarm) => {
+    try {
+      const updated = await apiClient.updateFixedAlarm(alarm.id, {
+        is_enabled: !alarm.isEnabled,
+      });
+      setFixedAlarms((prev) => prev.map((a) => (a.id === alarm.id ? updated : a)));
+      showToast(
+        updated.isEnabled
+          ? `Đã bật báo thức ${updated.alarmTime}`
+          : `Đã tắt báo thức ${updated.alarmTime}`,
+        'info',
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Không thể cập nhật báo thức', 'error');
+    }
+  };
+
+  const handleReassignFixedAlarm = async (alarm: FixedAlarm, contactId: string) => {
+    const contact = contacts.find((c) => c.id === contactId);
+    if (!contact) return;
+
+    try {
+      const updated = await apiClient.updateFixedAlarm(alarm.id, {
+        contact_id: contact.id,
+        target_mezon_user_id: contact.mezonUserId,
+        target_username: contact.username,
+      });
+      setFixedAlarms((prev) => prev.map((a) => (a.id === alarm.id ? updated : a)));
+      showToast(
+        `Đã gán khung giờ ${updated.alarmTime} cho @${updated.targetUsername}`,
+        'success',
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Không thể gán người nhận', 'error');
+    }
+  };
+
+  const handleDeleteFixedAlarm = async (alarm: FixedAlarm) => {
+    try {
+      await apiClient.deleteFixedAlarm(alarm.id);
+      setFixedAlarms((prev) => prev.filter((a) => a.id !== alarm.id));
+      setSelectedAlarmIds((prev) => prev.filter((id) => id !== alarm.id));
+      showToast(`Đã xóa khung giờ ${alarm.alarmTime}`, 'info');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Không thể xóa khung giờ', 'error');
+    }
+  };
+
+  const handleTestDm = async (alarm: FixedAlarm) => {
+    setTestingDmId(alarm.id);
+    try {
+      const res = await apiClient.testFixedAlarmDm(alarm.id);
+      if (res.sent) {
+        showToast(`Bot đã gửi tin nhắn nhắc thử tới @${alarm.targetUsername}!`, 'success');
+      } else {
+        showToast(
+          `Không gửi được tin nhắn tới @${alarm.targetUsername} (kiểm tra lại mã Mezon hoặc kết nối Bot).`,
+          'error',
+        );
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Gửi DM thử nghiệm thất bại', 'error');
+    } finally {
+      setTestingDmId(null);
+    }
+  };
+
+  const allAlarmsSelected = useMemo(
+    () => fixedAlarms.length > 0 && fixedAlarms.every((a) => selectedAlarmIds.includes(a.id)),
+    [fixedAlarms, selectedAlarmIds],
+  );
+
+  const toggleSelectAllAlarms = () => {
+    if (allAlarmsSelected) {
+      setSelectedAlarmIds([]);
+    } else {
+      setSelectedAlarmIds(fixedAlarms.map((a) => a.id));
+    }
+  };
+
+  const toggleSelectAlarm = (alarmId: string) => {
+    setSelectedAlarmIds((prev) =>
+      prev.includes(alarmId) ? prev.filter((id) => id !== alarmId) : [...prev, alarmId],
+    );
+  };
+
+  const handleBulkAssign = async () => {
+    const contact = contacts.find((c) => c.id === bulkAssignContactId);
+    if (!contact || selectedAlarmIds.length === 0) return;
+
+    setBulkAssigning(true);
+    try {
+      const res = await apiClient.bulkAssignFixedAlarms({
+        ids: selectedAlarmIds,
+        contact_id: contact.id,
+        target_mezon_user_id: contact.mezonUserId,
+        target_username: contact.username,
+      });
+      setFixedAlarms((prev) =>
+        prev.map((a) =>
+          selectedAlarmIds.includes(a.id)
+            ? {
+                ...a,
+                contactId: contact.id,
+                targetMezonUserId: contact.mezonUserId,
+                targetUsername: contact.username,
+              }
+            : a,
+        ),
+      );
+      setSelectedAlarmIds([]);
+      showToast(`Đã phân công @${contact.username} cho ${res.updatedCount} lịch nhắc`, 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Phân công hàng loạt thất bại', 'error');
+    } finally {
+      setBulkAssigning(false);
+    }
+  };
+
+  const handleBulkDeleteAlarms = async () => {
+    if (selectedAlarmIds.length === 0) return;
+    setBulkAssigning(true);
+    try {
+      await Promise.all(selectedAlarmIds.map((id) => apiClient.deleteFixedAlarm(id)));
+      const deletedCount = selectedAlarmIds.length;
+      const deletedSet = new Set(selectedAlarmIds);
+      setFixedAlarms((prev) => prev.filter((a) => !deletedSet.has(a.id)));
+      setSelectedAlarmIds([]);
+      showToast(`Đã xóa ${deletedCount} khung giờ báo thức`, 'info');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Xóa hàng loạt thất bại', 'error');
+    } finally {
+      setBulkAssigning(false);
+    }
+  };
+
+  const formatRepeatSummary = (days: number[]) => {
+    if (!Array.isArray(days) || days.length === 0) return 'Hằng ngày';
+    return days.map((d) => WEEKDAY_MAP[d] ?? String(d)).join(', ');
+  };
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
+      <div>
+        <h1 style={{ margin: 0, fontSize: 22 }}>Quản lý nhân sự & Lịch nhắc đăng bài</h1>
+        <p style={{ margin: '4px 0 0', fontSize: 13, color: 'var(--text-muted)' }}>
+          Lưu thông tin nhân sự phụ trách đăng bài và cài đặt khung giờ để bot tự động nhắn tin
+          nhắc nhở trên Mezon.
+        </p>
+      </div>
+
+      {/* 3-step quick guide */}
+      <div className="steps-banner">
+        <div className="step-pill">
+          <span className="step-number">1</span>
+          <span>
+            <strong>Thêm nhân sự</strong> (Tên + Mã Mezon) ở cột trái
+          </span>
+        </div>
+        <div className="step-pill">
+          <span className="step-number">2</span>
+          <span>
+            <strong>Chọn giờ & người phụ trách</strong> để tạo lịch nhắc
+          </span>
+        </div>
+        <div className="step-pill">
+          <span className="step-number">3</span>
+          <span>
+            <strong>Bấm Gửi thử</strong> để kiểm tra bot nhắn nhắc trực tiếp
+          </span>
+        </div>
+      </div>
+
+      <div className="settings-grid">
+        {/* Left Sidebar: Contacts */}
+        <section className="card settings-card" style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+          <div className="section-header" style={{ marginBottom: 0 }}>
+            <div>
+              <h2 className="section-title">
+                <Users size={16} style={{ verticalAlign: 'text-bottom', marginRight: 6 }} />
+                Danh sách nhân sự ({contacts.length})
+              </h2>
+              <p className="section-subtitle">
+                Lưu tên và mã tài khoản Mezon để phân công vào lịch nhắc.
+              </p>
+            </div>
+          </div>
+
+          <form onSubmit={handleAddContact} className="settings-form">
+            <div className="form-field">
+              <label className="field-label" htmlFor="contact-username">
+                Tên nhân sự
+              </label>
+              <input
+                id="contact-username"
+                type="text"
+                className="input"
+                value={contactUsername}
+                onChange={(e) => setContactUsername(e.target.value)}
+                placeholder="vd: Nguyễn Văn A (hoặc phu.nguyenthien)"
+                disabled={savingContact}
+                required
+              />
+            </div>
+
+            <div className="form-field">
+              <label className="field-label" htmlFor="contact-userid">
+                Mã tài khoản Mezon (User ID)
+              </label>
+              <input
+                id="contact-userid"
+                type="text"
+                className="input"
+                value={contactUserId}
+                onChange={(e) => setContactUserId(e.target.value)}
+                placeholder="vd: 1942867974385831936"
+                disabled={savingContact}
+                required
+              />
+            </div>
+
+            <button type="submit" className="btn btn-primary btn-full" disabled={savingContact}>
+              {savingContact ? <Loader2 size={15} className="spin" /> : <UserPlus size={15} />}
+              Thêm nhân sự
+            </button>
+          </form>
+
+          <div style={{ borderTop: '1px solid var(--border)', paddingTop: 12 }}>
+            {loading ? (
+              <div className="text-muted" style={{ fontSize: 13 }}>
+                Đang tải danh sách...
+              </div>
+            ) : contacts.length === 0 ? (
+              <div className="text-muted" style={{ fontSize: 13 }}>
+                Chưa có nhân sự nào. Hãy thêm người đầu tiên ở trên.
+              </div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {contacts.map((contact) => (
+                  <div
+                    key={contact.id}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                      padding: '8px 10px',
+                      border: '1px solid var(--border)',
+                      borderRadius: 8,
+                      background: 'var(--surface-muted)',
+                    }}
+                  >
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontWeight: 600, fontSize: 13 }}>@{contact.username}</div>
+                      <div
+                        style={{
+                          fontSize: 11,
+                          color: 'var(--text-muted)',
+                          wordBreak: 'break-all',
+                        }}
+                      >
+                        {contact.mezonUserId}
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      className="btn btn-danger"
+                      style={{ padding: '5px 8px', fontSize: 12 }}
+                      onClick={() => void handleDeleteContact(contact)}
+                      title="Xóa khỏi danh bạ"
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </section>
+
+        {/* Right Main Area: Fixed Alarms */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
+          {/* Card 1: Create Batch Fixed Alarms */}
+          <section className="card settings-card">
+            <div className="section-header">
+              <div>
+                <h2 className="section-title">
+                  <AlarmClock size={16} style={{ verticalAlign: 'text-bottom', marginRight: 6 }} />
+                  Tạo nhanh lịch nhắc cố định
+                </h2>
+                <p className="section-subtitle">
+                  Chọn sẵn khung giờ (07:00, 09:00, 11:00...), lặp lại hằng ngày và phân công cho
+                  một hoặc nhiều nhân sự.
+                </p>
+              </div>
+            </div>
+
+            <form onSubmit={handleBulkCreateFixedAlarms} className="settings-form">
+              <div className="form-field">
+                <div className="field-label-row">
+                  <span className="field-label">① Chọn khung giờ (giờ VN)</span>
+                  <button
+                    type="button"
+                    className="link-btn"
+                    onClick={() =>
+                      setSelectedTimes(
+                        selectedTimes.length === availableTimes.length ? [] : [...availableTimes],
+                      )
+                    }
+                  >
+                    {selectedTimes.length === availableTimes.length
+                      ? 'Bỏ chọn hết'
+                      : 'Chọn tất cả'}
+                  </button>
+                </div>
+
+                <div className="chip-group">
+                  {availableTimes.map((time) => {
+                    const active = selectedTimes.includes(time);
+                    return (
+                      <div key={time} className={`time-chip-pill ${active ? 'selected' : ''}`}>
+                        <button
+                          type="button"
+                          className="time-chip-main"
+                          onClick={() => toggleTimeChip(time)}
+                          disabled={savingAlarm}
+                          aria-pressed={active}
+                        >
+                          {time}
+                        </button>
+                        <button
+                          type="button"
+                          className="time-chip-remove"
+                          onClick={() => handleRemoveTimeChip(time)}
+                          disabled={savingAlarm}
+                          title={`Xóa khung giờ ${time}`}
+                          aria-label={`Xóa khung giờ ${time}`}
+                        >
+                          ×
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div style={{ display: 'flex', gap: 8, marginTop: 8, maxWidth: 280 }}>
+                  <input
+                    type="time"
+                    className="input"
+                    value={customTimeInput}
+                    onChange={(e) => setCustomTimeInput(e.target.value)}
+                    disabled={savingAlarm}
+                  />
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ whiteSpace: 'nowrap' }}
+                    onClick={handleAddCustomTime}
+                    disabled={savingAlarm}
+                  >
+                    <Plus size={14} /> Thêm giờ
+                  </button>
+                </div>
+              </div>
+
+              <div className="form-field">
+                <span className="field-label">② Tần suất nhắc</span>
+                <div className="segmented-control" style={{ maxWidth: 320 }}>
+                  <button
+                    type="button"
+                    className={`segmented-btn ${repeatMode === 'daily' ? 'active' : ''}`}
+                    onClick={() => setRepeatMode('daily')}
+                    disabled={savingAlarm}
+                  >
+                    Hằng ngày
+                  </button>
+                  <button
+                    type="button"
+                    className={`segmented-btn ${repeatMode === 'weekdays' ? 'active' : ''}`}
+                    onClick={() => setRepeatMode('weekdays')}
+                    disabled={savingAlarm}
+                  >
+                    Chọn thứ (T2–CN)
+                  </button>
+                </div>
+
+                {repeatMode === 'weekdays' && (
+                  <div className="weekday-grid" style={{ marginTop: 8 }}>
+                    {WEEKDAYS.map((day) => {
+                      const selected = repeatDays.includes(day.value);
+                      return (
+                        <button
+                          key={day.value}
+                          type="button"
+                          className={`weekday-chip ${selected ? 'selected' : ''}`}
+                          onClick={() => toggleRepeatDay(day.value)}
+                          disabled={savingAlarm}
+                          aria-pressed={selected}
+                        >
+                          {day.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              <div className="form-field">
+                <div className="field-label-row">
+                  <span className="field-label">
+                    <UserCheck size={13} style={{ verticalAlign: 'text-bottom', marginRight: 4 }} />
+                    ③ Chọn nhân sự nhận nhắc ({selectedContactIds.length} người)
+                  </span>
+                  {contacts.length > 0 && (
+                    <button
+                      type="button"
+                      className="link-btn"
+                      onClick={() =>
+                        setSelectedContactIds(
+                          selectedContactIds.length === contacts.length
+                            ? []
+                            : contacts.map((c) => c.id),
+                        )
+                      }
+                    >
+                      {selectedContactIds.length === contacts.length
+                        ? 'Bỏ chọn hết'
+                        : 'Chọn tất cả'}
+                    </button>
+                  )}
+                </div>
+
+                {contacts.length === 0 ? (
+                  <div className="alert alert-warning" style={{ marginTop: 4 }}>
+                    <span>
+                      Chưa có người nhận nào. Hãy thêm Username + User ID ở cột{' '}
+                      <strong>Danh bạ Mezon</strong> bên trái trước.
+                    </span>
+                  </div>
+                ) : (
+                  <div className="chip-group">
+                    {contacts.map((c) => {
+                      const active = selectedContactIds.includes(c.id);
+                      return (
+                        <button
+                          key={c.id}
+                          type="button"
+                          className={`chip-btn ${active ? 'selected' : ''}`}
+                          onClick={() => toggleContactSelection(c.id)}
+                          disabled={savingAlarm}
+                          aria-pressed={active}
+                          title={`ID: ${c.mezonUserId}`}
+                        >
+                          @{c.username}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              <div className="form-field">
+                <label className="field-label" htmlFor="fixed-alarm-note">
+                  Lời nhắn nhắc nhở (không bắt buộc)
+                </label>
+                <input
+                  id="fixed-alarm-note"
+                  type="text"
+                  className="input"
+                  value={alarmNote}
+                  onChange={(e) => setAlarmNote(e.target.value)}
+                  placeholder="vd: Nhắc kiểm tra bài chờ đăng buổi sáng"
+                  disabled={savingAlarm}
+                />
+              </div>
+
+              <button
+                type="submit"
+                className="btn btn-accent"
+                disabled={
+                  savingAlarm || selectedTimes.length === 0 || selectedContactIds.length === 0
+                }
+                style={{ alignSelf: 'flex-start' }}
+              >
+                {savingAlarm ? <Loader2 size={15} className="spin" /> : <Plus size={15} />}
+                Tạo {selectedTimes.length * Math.max(1, selectedContactIds.length)} lịch nhắc
+              </button>
+            </form>
+          </section>
+
+          {/* Card 2: Active Fixed Alarms + Bulk Assign + Test DM */}
+          <section className="card settings-card">
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 10,
+                marginBottom: 14,
+                flexWrap: 'wrap',
+              }}
+            >
+              <div>
+                <h2 className="section-title" style={{ margin: 0 }}>
+                  Lịch nhắc đang hoạt động ({fixedAlarms.length})
+                </h2>
+                <p className="section-subtitle" style={{ margin: '2px 0 0' }}>
+                  Chọn nhiều lịch để đổi người phụ trách hàng loạt, hoặc bấm{' '}
+                  <strong>Gửi thử</strong> để kiểm tra tin nhắn.
+                </p>
+              </div>
+
+              {fixedAlarms.length > 0 && (
+                <label
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    fontSize: 13,
+                    cursor: 'pointer',
+                    userSelect: 'none',
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={allAlarmsSelected}
+                    onChange={toggleSelectAllAlarms}
+                  />
+                  <span>Chọn tất cả</span>
+                </label>
+              )}
+            </div>
+
+            {selectedAlarmIds.length > 0 && contacts.length > 0 && (
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 10,
+                  padding: '10px 14px',
+                  marginBottom: 14,
+                  borderRadius: 8,
+                  border: '1px solid var(--accent)',
+                  background: '#f8fbff',
+                  flexWrap: 'wrap',
+                }}
+              >
+                <span style={{ fontSize: 13, fontWeight: 600 }}>
+                  Đã chọn {selectedAlarmIds.length} lịch → Giao cho:
+                </span>
+                <select
+                  className="select"
+                  style={{ padding: '6px 10px', fontSize: 13, width: 'auto', flex: 1 }}
+                  value={bulkAssignContactId}
+                  onChange={(e) => setBulkAssignContactId(e.target.value)}
+                  disabled={bulkAssigning}
+                >
+                  {contacts.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      @{c.username} ({c.mezonUserId})
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  style={{ padding: '6px 14px', fontSize: 13 }}
+                  onClick={() => void handleBulkAssign()}
+                  disabled={bulkAssigning || !bulkAssignContactId}
+                >
+                  {bulkAssigning ? 'Đang xử lý...' : 'Phân công hàng loạt'}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-danger"
+                  style={{ padding: '6px 12px', fontSize: 13 }}
+                  onClick={() => void handleBulkDeleteAlarms()}
+                  disabled={bulkAssigning}
+                >
+                  <Trash2 size={13} /> Xóa các lịch đã chọn
+                </button>
+              </div>
+            )}
+
+            {loading ? (
+              <div className="text-muted" style={{ fontSize: 13 }}>
+                Đang tải danh sách khung giờ...
+              </div>
+            ) : fixedAlarms.length === 0 ? (
+              <div
+                className="text-muted"
+                style={{ fontSize: 13, padding: '20px 0', textAlign: 'center' }}
+              >
+                Chưa có khung giờ báo thức cố định nào. Hãy tạo ở bảng phía trên.
+              </div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                {fixedAlarms.map((alarm) => {
+                  const days = Array.isArray(alarm.repeatDays) ? alarm.repeatDays : [];
+                  const isChecked = selectedAlarmIds.includes(alarm.id);
+                  const isTesting = testingDmId === alarm.id;
+
+                  return (
+                    <div
+                      key={alarm.id}
+                      className={`alarm-slot-card${isChecked ? ' selected' : ''}${
+                        !alarm.isEnabled ? ' disabled' : ''
+                      }`}
+                    >
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 10,
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            onChange={() => toggleSelectAlarm(alarm.id)}
+                            aria-label={`Chọn khung giờ ${alarm.alarmTime}`}
+                            style={{ width: 16, height: 16, cursor: 'pointer' }}
+                          />
+                          <strong style={{ fontSize: 18 }}>{alarm.alarmTime}</strong>
+                          <span
+                            className={`badge ${
+                              alarm.isEnabled ? 'badge-scheduled' : 'badge-ignored'
+                            }`}
+                          >
+                            {alarm.isEnabled ? (
+                              <>
+                                <Bell size={11} /> Đang bật
+                              </>
+                            ) : (
+                              <>
+                                <BellOff size={11} /> Đang tắt
+                              </>
+                            )}
+                          </span>
+                          <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                            {formatRepeatSummary(days)}
+                          </span>
+                        </div>
+
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <button
+                            type="button"
+                            className="btn"
+                            style={{ padding: '5px 10px', fontSize: 12 }}
+                            onClick={() => void handleTestDm(alarm)}
+                            disabled={isTesting}
+                            title="Gửi thử 1 tin nhắn nhắc nhở qua Mezon ngay bây giờ"
+                          >
+                            {isTesting ? (
+                              <Loader2 size={13} className="spin" />
+                            ) : (
+                              <Send size={13} />
+                            )}
+                            {isTesting ? 'Đang gửi...' : 'Gửi thử'}
+                          </button>
+
+                          <label className="switch" title="Bật/tắt khung giờ">
+                            <input
+                              type="checkbox"
+                              checked={alarm.isEnabled}
+                              onChange={() => void handleToggleFixedAlarm(alarm)}
+                            />
+                            <span className="switch-slider" />
+                          </label>
+
+                          <button
+                            type="button"
+                            className="btn btn-danger"
+                            style={{ padding: '6px 10px', fontSize: 12 }}
+                            onClick={() => void handleDeleteFixedAlarm(alarm)}
+                            title="Xóa khung giờ"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      </div>
+
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 12,
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <div style={{ fontSize: 13 }}>
+                          Nhắc cho: <strong>@{alarm.targetUsername}</strong>{' '}
+                          <span className="text-muted" style={{ fontSize: 12 }}>
+                            ({alarm.targetMezonUserId})
+                          </span>
+                        </div>
+
+                        {contacts.length > 0 && (
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                            <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                              Đổi người:
+                            </span>
+                            <select
+                              className="select"
+                              style={{ padding: '4px 8px', fontSize: 12, width: 'auto' }}
+                              value={alarm.contactId ?? ''}
+                              onChange={(e) => {
+                                if (e.target.value) {
+                                  void handleReassignFixedAlarm(alarm, e.target.value);
+                                }
+                              }}
+                            >
+                              <option value="" disabled>
+                                Chọn từ danh bạ...
+                              </option>
+                              {contacts.map((c) => (
+                                <option key={c.id} value={c.id}>
+                                  @{c.username}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        )}
+                      </div>
+
+                      {alarm.note && (
+                        <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                          Ghi chú: {alarm.note}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        </div>
+      </div>
+
+      <Toast toast={toast} onClose={() => setToast(null)} />
+    </div>
+  );
+}

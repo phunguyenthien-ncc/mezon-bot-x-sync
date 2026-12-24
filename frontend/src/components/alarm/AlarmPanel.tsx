@@ -74,25 +74,28 @@ export function AlarmPanel({
 
   useEffect(() => {
     let cancelled = false;
-    apiClient
-      .listPosts({ limit: 100 })
-      .then((res) => {
-        if (cancelled) return;
-        const byId = new Map<string, string>();
-        for (const item of res.items ?? []) {
-          if (item.authorMezonId && !byId.has(item.authorMezonId)) {
-            byId.set(item.authorMezonId, item.authorName || item.authorMezonId);
-          }
+    Promise.all([
+      apiClient.listContacts().catch(() => []),
+      apiClient.listPosts({ limit: 100 }).catch(() => ({ items: [] })),
+    ]).then(([contacts, res]) => {
+      if (cancelled) return;
+      const byId = new Map<string, string>();
+      for (const contact of contacts) {
+        if (contact.mezonUserId && !byId.has(contact.mezonUserId)) {
+          byId.set(contact.mezonUserId, contact.username || contact.mezonUserId);
         }
-        setKnownUsers(
-          Array.from(byId.entries())
-            .map(([id, name]) => ({ id, name }))
-            .sort((a, b) => a.name.localeCompare(b.name, 'vi')),
-        );
-      })
-      .catch(() => {
-        // Fallback to post author only
-      });
+      }
+      for (const item of res.items ?? []) {
+        if (item.authorMezonId && !byId.has(item.authorMezonId)) {
+          byId.set(item.authorMezonId, item.authorName || item.authorMezonId);
+        }
+      }
+      setKnownUsers(
+        Array.from(byId.entries())
+          .map(([id, name]) => ({ id, name }))
+          .sort((a, b) => a.name.localeCompare(b.name, 'vi')),
+      );
+    });
     return () => {
       cancelled = true;
     };

@@ -60,3 +60,35 @@ model PostAlarm {
   @@index([isEnabled])
   @@map("post_alarms")
 }
+
+model MezonContact {
+  id          String   @id @default(uuid()) @db.Uuid
+  username    String
+  mezonUserId String   @unique @map("mezon_user_id")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz()
+
+  fixedAlarms FixedAlarm[]
+
+  @@index([username])
+  @@map("mezon_contacts")
+}
+
+model FixedAlarm {
+  id                String    @id @default(uuid()) @db.Uuid
+  alarmTime         String    @map("alarm_time") @db.VarChar(5)
+  repeatDays        Json      @default("[]") @map("repeat_days") @db.JsonB
+  timezone          String    @default("Asia/Ho_Chi_Minh")
+  contactId         String?   @map("contact_id") @db.Uuid
+  targetMezonUserId String    @map("target_mezon_user_id")
+  targetUsername    String    @map("target_username")
+  note              String?   @db.Text
+  isEnabled         Boolean   @default(true) @map("is_enabled")
+  lastTriggeredAt   DateTime? @map("last_triggered_at") @db.Timestamptz()
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz()
+
+  contact MezonContact? @relation(fields: [contactId], references: [id], onDelete: SetNull)
+
+  @@index([alarmTime])
+  @@index([isEnabled])
+  @@map("fixed_alarms")
+}

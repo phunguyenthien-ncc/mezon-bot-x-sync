@@ -26,6 +26,13 @@ export interface AlarmReminderPayload {
   previewText: string;
 }
 
+export interface FixedAlarmDmPayload {
+  targetMezonUserId: string;
+  targetUsername: string;
+  alarmTime: string;
+  note?: string | null;
+}
+
 interface CachedChannelMessage {
   text: string;
   attachments: PostAttachment[];
@@ -946,6 +953,38 @@ export class MezonBotService implements OnApplicationBootstrap, OnModuleDestroy 
     } catch (error) {
       this.logger.error(
         `Failed to send Mezon alarm reminder (post=${payload.postId}): ${describeError(error)}`,
+      );
+      return false;
+    }
+  }
+
+  async sendFixedAlarmDm(payload: FixedAlarmDmPayload): Promise<boolean> {
+    if (!this.client || !this.isConnected) {
+      this.logger.warn(
+        `Mezon is not connected; cannot send fixed alarm DM to ${payload.targetMezonUserId}`,
+      );
+      return false;
+    }
+
+    const noteLine = payload.note?.trim()
+      ? `\n📝 ${payload.note.trim()}`
+      : '\n📝 Hãy kiểm tra danh sách bài viết đang chờ trên Dashboard.';
+    const text = `⏰ Nhắc lịch đăng bài cố định (${payload.alarmTime}) dành cho @${payload.targetUsername}${noteLine}\n🔗 Mở Dashboard: ${this.config.appPublicUrl}`;
+
+    try {
+      const user = await this.client.users.fetch(payload.targetMezonUserId);
+      if (!user) {
+        this.logger.warn(`Mezon user ${payload.targetMezonUserId} not found for DM`);
+        return false;
+      }
+      await user.sendDM({ t: text });
+      this.logger.log(
+        `Sent fixed alarm DM to ${payload.targetUsername} (${payload.targetMezonUserId}) at ${payload.alarmTime}`,
+      );
+      return true;
+    } catch (error) {
+      this.logger.error(
+        `Failed to send fixed alarm DM to ${payload.targetMezonUserId}: ${describeError(error)}`,
       );
       return false;
     }
