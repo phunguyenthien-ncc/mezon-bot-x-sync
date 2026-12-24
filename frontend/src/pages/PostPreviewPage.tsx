@@ -2,6 +2,7 @@ import { AlertTriangle, AlarmClock, ArrowLeft } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { apiClient } from '../api/client';
+import { XWebIntentCard } from '../components/actions/XWebIntentCard';
 import { AttachmentsGrid } from '../components/preview/AttachmentsGrid';
 import { PreviewEditor } from '../components/preview/PreviewEditor';
 import { UrlAttachmentBox } from '../components/preview/UrlAttachmentBox';
@@ -144,19 +145,29 @@ function PostPreviewContent({ id }: { id?: string }) {
           />
         </div>
 
-        <aside className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600, fontSize: 15 }}>
-            <AlarmClock size={16} /> Thông tin lịch hẹn & Thao tác
-          </div>
-          {post.alarm ? (
-            <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>
-              Giờ báo thức: <strong>{post.alarm.alarmTime}</strong> ({post.alarm.timezone}) —{' '}
-              {post.alarm.isEnabled ? 'Đang bật' : 'Đang tắt'}
+        <div className="stack">
+          <XWebIntentCard
+            text={finalContent}
+            includeUrl={includeUrl}
+            customUrl={customUrl}
+            attachmentCount={attachments.length}
+            onOpened={() => showToast('Đã mở khung soạn thảo X trong tab mới.')}
+          />
+
+          <aside className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600, fontSize: 15 }}>
+              <AlarmClock size={16} /> Thông tin lịch hẹn & Thao tác
             </div>
-          ) : (
-            <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>Chưa thiết lập báo thức.</div>
-          )}
-        </aside>
+            {post.alarm ? (
+              <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>
+                Giờ báo thức: <strong>{post.alarm.alarmTime}</strong> ({post.alarm.timezone}) —{' '}
+                {post.alarm.isEnabled ? 'Đang bật' : 'Đang tắt'}
+              </div>
+            ) : (
+              <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>Chưa thiết lập báo thức.</div>
+            )}
+          </aside>
+        </div>
       </div>
       {toast && <div className="toast">{toast}</div>}
     </div>
