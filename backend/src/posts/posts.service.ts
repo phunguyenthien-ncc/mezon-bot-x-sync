@@ -176,8 +176,11 @@ export class PostsService {
         },
       });
 
-      // When marked as posted, automatically turn off active alarm
-      if (input.status === PostStatus.posted && updated.alarm?.isEnabled) {
+      // When marked as posted or ignored, automatically turn off active alarm
+      if (
+        (input.status === PostStatus.posted || input.status === PostStatus.ignored) &&
+        updated.alarm?.isEnabled
+      ) {
         await tx.postAlarm.update({
           where: { postId: id },
           data: { isEnabled: false },

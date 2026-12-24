@@ -1,9 +1,11 @@
 import { AlertTriangle, ArrowLeft } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { apiClient } from '../api/client';
+import { PostStatusActions } from '../components/actions/PostStatusActions';
 import { XWebIntentCard } from '../components/actions/XWebIntentCard';
 import { AlarmPanel } from '../components/alarm/AlarmPanel';
+import { Toast, type ToastMessage, type ToastVariant } from '../components/common/Toast';
 import { AttachmentsGrid } from '../components/preview/AttachmentsGrid';
 import { PreviewEditor } from '../components/preview/PreviewEditor';
 import { UrlAttachmentBox } from '../components/preview/UrlAttachmentBox';
@@ -28,14 +30,15 @@ function PostPreviewContent({ id }: { id?: string }) {
   const [customUrl, setCustomUrl] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastMessage | null>(null);
 
-  const showToast = (message: string) => {
-    setToast(message);
-    window.setTimeout(() => {
-      setToast((current) => (current === message ? null : current));
-    }, 3000);
-  };
+  const showToast = useCallback((text: string, variant: ToastVariant = 'info') => {
+    setToast({ id: Date.now(), text, variant });
+  }, []);
+
+  const handleCloseToast = useCallback(() => {
+    setToast(null);
+  }, []);
 
   useEffect(() => {
     if (!id) return;
@@ -127,7 +130,26 @@ function PostPreviewContent({ id }: { id?: string }) {
       savedAlarm.isEnabled
         ? `Đã bật báo thức lúc ${savedAlarm.alarmTime}.`
         : 'Đã lưu và tắt báo thức.',
+      'success',
     );
+  };
+
+  const updateStatus = async (nextStatus: 'posted' | 'ignored') => {
+    if (!id) return;
+    try {
+      const updated = await apiClient.updatePost(id, { status: nextStatus });
+      setPost(updated);
+      if (nextStatus === 'posted') {
+        showToast('Đã đánh dấu bài viết là Đã đăng (tự động tắt báo thức).', 'success');
+      } else {
+        showToast('Đã chuyển bài viết sang trạng thái Bỏ qua.', 'info');
+      }
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Không thể cập nhật trạng thái bài viết.';
+      showToast(message, 'error');
+      throw err;
+    }
   };
 
   return (
@@ -166,7 +188,7 @@ function PostPreviewContent({ id }: { id?: string }) {
           />
           <AttachmentsGrid
             attachments={attachments}
-            onNotify={(message) => showToast(message)}
+            onNotify={(message, variant) => showToast(message, variant ?? 'info')}
           />
         </div>
 
@@ -176,7 +198,7 @@ function PostPreviewContent({ id }: { id?: string }) {
             includeUrl={includeUrl}
             customUrl={customUrl}
             attachmentCount={attachments.length}
-            onOpened={() => showToast('Đã mở khung soạn thảo X trong tab mới.')}
+            onOpened={() => showToast('Đã mở khung soạn thảo X trong tab mới.', 'info')}
           />
 
           <AlarmPanel
@@ -186,9 +208,16 @@ function PostPreviewContent({ id }: { id?: string }) {
             onSave={saveAlarm}
             disabled={post.status === 'posted' || post.status === 'ignored'}
           />
+
+          <PostStatusActions
+            status={post.status}
+            hasActiveAlarm={Boolean(post.alarm?.isEnabled)}
+            postedAt={post.postedAt}
+            onUpdateStatus={updateStatus}
+          />
         </div>
       </div>
-      {toast && <div className="toast">{toast}</div>}
+      <Toast toast={toast} onClose={handleCloseToast} />
     </div>
   );
 }
