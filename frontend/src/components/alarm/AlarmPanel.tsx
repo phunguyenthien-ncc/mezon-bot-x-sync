@@ -121,6 +121,12 @@ export function AlarmPanel({
   }, []);
 
   useEffect(() => {
+    if (disabled) {
+      setIsEnabled(false);
+    }
+  }, [disabled]);
+
+  useEffect(() => {
     if (!alarm) {
       setIsEnabled(false);
       setAlarmTime('09:00');
