@@ -214,7 +214,6 @@ export class MezonBotService implements OnApplicationBootstrap, OnModuleDestroy 
       t: nextText || prevText,
     };
 
-    const prevRefs = this.parseReferencesList(previous.references);
     const nextRefs = this.parseReferencesList(next.references);
     const mergedReferences = nextRefs.length > 0 ? next.references : previous.references;
     const mergedMentions =

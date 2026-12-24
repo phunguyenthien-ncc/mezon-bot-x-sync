@@ -11,9 +11,14 @@ import {
 import { z } from 'zod';
 import { AlarmsService } from './alarms.service';
 
+const mezonUserIdSchema = z
+  .string()
+  .trim()
+  .regex(/^\d{15,20}$/, 'mezon_user_id phải là dãy số 15–20 chữ số');
+
 const upsertContactSchema = z.object({
   username: z.string().trim().min(1, 'username không được để trống').max(100),
-  mezon_user_id: z.string().trim().min(1, 'mezon_user_id không được để trống').max(100),
+  mezon_user_id: mezonUserIdSchema,
 });
 
 @Controller('api/contacts')

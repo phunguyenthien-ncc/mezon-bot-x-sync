@@ -14,21 +14,27 @@ describe('Contacts & Fixed Alarms', () => {
         upsertContact: jest.fn().mockResolvedValue({
           id: '11111111-1111-4111-8111-111111111111',
           username: 'alice',
-          mezonUserId: '123456',
+          mezonUserId: '1942867974385831936',
         }),
         deleteContact: jest.fn(),
       } as unknown as AlarmsService;
 
       const controller = new ContactsController(service);
-      await expect(controller.upsert({ username: '', mezon_user_id: '123' })).rejects.toThrow(
-        BadRequestException,
-      );
+      await expect(
+        controller.upsert({ username: '', mezon_user_id: '1942867974385831936' }),
+      ).rejects.toThrow(BadRequestException);
+      await expect(
+        controller.upsert({ username: 'alice', mezon_user_id: 'not-numeric' }),
+      ).rejects.toThrow(BadRequestException);
 
-      const saved = await controller.upsert({ username: 'alice', mezon_user_id: '123456' });
+      const saved = await controller.upsert({
+        username: 'alice',
+        mezon_user_id: '1942867974385831936',
+      });
       expect(saved.username).toBe('alice');
       expect(service.upsertContact).toHaveBeenCalledWith({
         username: 'alice',
-        mezon_user_id: '123456',
+        mezon_user_id: '1942867974385831936',
       });
     });
   });
@@ -46,7 +52,7 @@ describe('Contacts & Fixed Alarms', () => {
       await expect(
         controller.create({
           alarm_time: '9:30',
-          target_mezon_user_id: '123',
+          target_mezon_user_id: '1942867974385831936',
           target_username: 'alice',
         }),
       ).rejects.toThrow(BadRequestException);
@@ -54,7 +60,7 @@ describe('Contacts & Fixed Alarms', () => {
       const created = await controller.create({
         alarm_time: '09:30',
         repeat_days: [1, 3, 5],
-        target_mezon_user_id: '123',
+        target_mezon_user_id: '1942867974385831936',
         target_username: 'alice',
       });
       expect(created.alarmTime).toBe('09:30');
@@ -75,8 +81,8 @@ describe('Contacts & Fixed Alarms', () => {
         alarm_times: ['07:00', '09:00', '11:00'],
         repeat_days: [],
         contacts: [
-          { target_mezon_user_id: 'u1', target_username: 'alice' },
-          { target_mezon_user_id: 'u2', target_username: 'bob' },
+          { target_mezon_user_id: '1942867974385831936', target_username: 'alice' },
+          { target_mezon_user_id: '1950583386749800448', target_username: 'bob' },
         ],
       });
       expect(bulkRes.createdCount).toBe(6);
@@ -87,7 +93,7 @@ describe('Contacts & Fixed Alarms', () => {
           '22222222-2222-4222-8222-222222222222',
           '33333333-3333-4333-8333-333333333333',
         ],
-        target_mezon_user_id: 'u2',
+        target_mezon_user_id: '1950583386749800448',
         target_username: 'bob',
       });
       expect(assignRes.updatedCount).toBe(3);
