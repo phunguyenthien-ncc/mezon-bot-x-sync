@@ -7,6 +7,7 @@ import { XWebIntentCard } from '../components/actions/XWebIntentCard';
 import { AlarmPanel } from '../components/alarm/AlarmPanel';
 import { Toast, type ToastMessage, type ToastVariant } from '../components/common/Toast';
 import { AttachmentsGrid } from '../components/preview/AttachmentsGrid';
+import { LiveXPreview } from '../components/preview/LiveXPreview';
 import { PreviewEditor } from '../components/preview/PreviewEditor';
 import { UrlAttachmentBox } from '../components/preview/UrlAttachmentBox';
 import type { Post, PostStatus, UpsertAlarmPayload } from '../types/post';
@@ -233,6 +234,13 @@ function PostPreviewContent({ id }: { id?: string }) {
           <AttachmentsGrid
             attachments={attachments}
             onNotify={(message, variant) => showToast(message, variant ?? 'info')}
+          />
+          <LiveXPreview
+            authorName={post.authorName}
+            text={finalContent}
+            includeUrl={includeUrl}
+            customUrl={customUrl}
+            attachments={attachments}
           />
         </div>
 

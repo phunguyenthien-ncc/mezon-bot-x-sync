@@ -1,4 +1,12 @@
-import { Check, Copy, Download, FileText, Image as ImageIcon, Loader2 } from 'lucide-react';
+import {
+  Check,
+  Copy,
+  Download,
+  FileText,
+  Image as ImageIcon,
+  Loader2,
+  Maximize2,
+} from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { buildMediaProxyUrl } from '../../api/client';
 import type { PostAttachment } from '../../types/post';
@@ -19,8 +27,18 @@ export function AttachmentsGrid({ attachments, onNotify }: AttachmentsGridProps)
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
   const [downloadingSet, setDownloadingSet] = useState<Set<number>>(() => new Set());
   const [brokenImages, setBrokenImages] = useState<Set<number>>(() => new Set());
+  const [lightbox, setLightbox] = useState<{ src: string; filename: string } | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const copiedTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!lightbox) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setLightbox(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [lightbox]);
 
   useEffect(() => {
     return () => {
@@ -137,14 +155,26 @@ export function AttachmentsGrid({ attachments, onNotify }: AttachmentsGridProps)
 
           return (
             <div key={`${att.url}-${idx}`} className="attachment-card">
-              <div className="attachment-thumb">
+              <div
+                className={`attachment-thumb${isImg && !isBroken ? ' clickable' : ''}`}
+                onClick={() => {
+                  if (isImg && !isBroken) {
+                    setLightbox({ src: proxySrc, filename: att.filename || `attachment-${idx + 1}` });
+                  }
+                }}
+              >
                 {isImg && !isBroken ? (
-                  <img
-                    src={proxySrc}
-                    alt={att.filename}
-                    loading="lazy"
-                    onError={() => setBrokenImages((prev) => new Set(prev).add(idx))}
-                  />
+                  <>
+                    <img
+                      src={proxySrc}
+                      alt={att.filename}
+                      loading="lazy"
+                      onError={() => setBrokenImages((prev) => new Set(prev).add(idx))}
+                    />
+                    <span className="attachment-zoom-hint" aria-hidden="true">
+                      <Maximize2 size={14} />
+                    </span>
+                  </>
                 ) : (
                   <div className="attachment-file-placeholder">
                     <FileText size={28} />
@@ -197,6 +227,21 @@ export function AttachmentsGrid({ attachments, onNotify }: AttachmentsGridProps)
           );
         })}
       </div>
+
+      {lightbox && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Xem ảnh ${lightbox.filename}`}
+          onClick={() => setLightbox(null)}
+        >
+          <div className="lightbox-wrap" onClick={(e) => e.stopPropagation()}>
+            <img src={lightbox.src} alt={lightbox.filename} className="lightbox-img" />
+            <div className="lightbox-caption">{lightbox.filename} · Nhấn Esc để đóng</div>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

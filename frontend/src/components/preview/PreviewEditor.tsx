@@ -1,4 +1,5 @@
-import { AlertTriangle, Check, Loader2, RotateCcw, Save } from 'lucide-react';
+import { AlertTriangle, Check, Copy, Loader2, RotateCcw, Save } from 'lucide-react';
+import { useState } from 'react';
 import { useDraftSave } from './useDraftSave';
 
 export const X_MAX_CHAR_COUNT = 280;
@@ -23,10 +24,22 @@ export function PreviewEditor({
   disabled = false,
 }: PreviewEditorProps) {
   const { saveState, saveError, schedule, flush } = useDraftSave(onSave, 650);
+  const [copiedText, setCopiedText] = useState(false);
 
   const edit = (next: string) => {
     onChange(next);
     schedule(next);
+  };
+
+  const handleCopyText = async () => {
+    if (!value.trim() || !navigator.clipboard?.writeText) return;
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedText(true);
+      window.setTimeout(() => setCopiedText(false), 1800);
+    } catch {
+      // Ignore clipboard write errors
+    }
   };
 
   const charCount = countPostCharacters(value);
@@ -46,6 +59,16 @@ export function PreviewEditor({
         </div>
 
         <div className="editor-actions">
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => void handleCopyText()}
+            disabled={!value.trim()}
+            title="Sao chép toàn bộ nội dung văn bản"
+          >
+            {copiedText ? <Check size={14} className="text-success" /> : <Copy size={14} />}
+            {copiedText ? 'Đã copy' : 'Copy text'}
+          </button>
           <button
             type="button"
             className="btn btn-sm"

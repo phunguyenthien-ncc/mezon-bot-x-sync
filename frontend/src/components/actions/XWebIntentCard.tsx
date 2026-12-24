@@ -1,4 +1,4 @@
-import { ExternalLink, Send } from 'lucide-react';
+import { CheckCircle2, ExternalLink, Image as ImageIcon, Link2, Send } from 'lucide-react';
 import { buildXWebIntentUrl, openXWebIntent } from '../../utils/xWebIntent';
 
 interface XWebIntentCardProps {
@@ -42,6 +42,23 @@ export function XWebIntentCard({
             Mở trình soạn thảo chính thức của X trong tab mới với nội dung đã chuẩn bị sẵn.
           </p>
         </div>
+      </div>
+
+      <div className="readiness-pills">
+        <span className={`readiness-pill${text.trim() ? ' ready' : ''}`}>
+          <CheckCircle2 size={12} />
+          {text.trim() ? 'Nội dung sẵn sàng' : 'Chưa có text'}
+        </span>
+        {includeUrl && customUrl.trim() && (
+          <span className="readiness-pill ready">
+            <Link2 size={12} /> Kèm URL
+          </span>
+        )}
+        {attachmentCount > 0 && (
+          <span className="readiness-pill">
+            <ImageIcon size={12} /> {attachmentCount} tệp đính kèm
+          </span>
+        )}
       </div>
 
       <button

@@ -12,6 +12,7 @@ import {
   Link2,
   RefreshCw,
   Search,
+  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
@@ -232,24 +233,47 @@ export function DashboardPage() {
 
   return (
     <div>
-      <div className="page-hero">
-        <div>
-          <h1 className="page-title">Bài viết từ Mezon</h1>
-          <p className="page-subtitle">
-            Mới nhất hiển thị trên cùng · Đang hiển thị <strong>{total}</strong> bài phù hợp
-          </p>
-        </div>
+      <section className="studio-hero">
+        <div className="studio-hero-inner">
+          <div className="studio-hero-top">
+            <div>
+              <div className="studio-hero-badge">
+                <Sparkles size={13} />
+                Mezon → X Publishing Studio
+              </div>
+              <h1 className="studio-hero-title">Quản lý & đồng bộ bài đăng lên X</h1>
+              <p className="studio-hero-subtitle">
+                Mới nhất hiển thị trên cùng · Đang hiển thị <strong>{total}</strong> bài phù hợp từ
+                các channel Mezon được kết nối.
+              </p>
+            </div>
 
-        <button
-          type="button"
-          className="btn"
-          onClick={handleRefresh}
-          disabled={loading}
-        >
-          <RefreshCw size={15} className={loading ? 'spin' : undefined} />
-          Làm mới
-        </button>
-      </div>
+            <button
+              type="button"
+              className="btn btn-glass"
+              onClick={handleRefresh}
+              disabled={loading}
+            >
+              <RefreshCw size={15} className={loading ? 'spin' : undefined} />
+              Làm mới
+            </button>
+          </div>
+
+          <div className="workflow-strip" aria-label="Quy trình đăng bài">
+            <span className="workflow-step">
+              <span className="workflow-num">1</span> Thu thập từ Mezon
+            </span>
+            <span>→</span>
+            <span className="workflow-step">
+              <span className="workflow-num">2</span> Biên tập & Copy ảnh PNG
+            </span>
+            <span>→</span>
+            <span className="workflow-step">
+              <span className="workflow-num">3</span> Hẹn báo thức hoặc Đăng X Web Intent
+            </span>
+          </div>
+        </div>
+      </section>
 
       <div className="stats-strip" aria-label="Thống kê nhanh">
         <button
