@@ -1,4 +1,4 @@
-import { AlertTriangle, ArrowLeft } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Calendar, User } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { apiClient } from '../api/client';
@@ -10,6 +10,7 @@ import { AttachmentsGrid } from '../components/preview/AttachmentsGrid';
 import { PreviewEditor } from '../components/preview/PreviewEditor';
 import { UrlAttachmentBox } from '../components/preview/UrlAttachmentBox';
 import type { Post, PostStatus, UpsertAlarmPayload } from '../types/post';
+import { formatDateTime } from '../utils/format';
 
 const STATUS_LABELS: Record<PostStatus, string> = {
   pending: 'Chờ đăng',
@@ -72,8 +73,21 @@ function PostPreviewContent({ id }: { id?: string }) {
 
   if (loading) {
     return (
-      <div className="card" style={{ color: 'var(--text-muted)' }}>
-        Đang tải chi tiết bài viết...
+      <div className="stack" aria-busy="true">
+        <div className="preview-hero">
+          <div className="skeleton" style={{ width: 220, height: 24 }} />
+          <div className="skeleton" style={{ width: 160, height: 18 }} />
+        </div>
+        <div className="grid-two">
+          <div className="card stack">
+            <div className="skeleton" style={{ width: 180, height: 20 }} />
+            <div className="skeleton" style={{ width: '100%', height: 180 }} />
+          </div>
+          <div className="card stack">
+            <div className="skeleton" style={{ width: 160, height: 20 }} />
+            <div className="skeleton" style={{ width: '100%', height: 46 }} />
+          </div>
+        </div>
       </div>
     );
   }
@@ -153,10 +167,12 @@ function PostPreviewContent({ id }: { id?: string }) {
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-          <h1 style={{ margin: 0, fontSize: 20 }}>Preview bài viết</h1>
+    <div className="stack">
+      <div className="preview-hero">
+        <div className="preview-hero-left">
+          <h1 className="page-title" style={{ fontSize: 20 }}>
+            Preview bài viết
+          </h1>
           <span className={`badge badge-${post.status}`}>{STATUS_LABELS[post.status]}</span>
           {post.isDuplicate && (
             <span className="badge badge-duplicate">
@@ -164,13 +180,41 @@ function PostPreviewContent({ id }: { id?: string }) {
             </span>
           )}
         </div>
-        <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>
-          Tác giả: <strong>{post.authorName}</strong>
-        </span>
+
+        <div className="preview-hero-meta">
+          <span className="meta-chip">
+            <User size={14} />
+            <strong>{post.authorName}</strong>
+          </span>
+          <span className="meta-chip">
+            <Calendar size={14} />
+            {formatDateTime(post.createdAt)}
+          </span>
+        </div>
       </div>
 
+      {post.isDuplicate && (
+        <div className="alert alert-danger" style={{ marginTop: 0 }} role="alert">
+          <AlertTriangle size={16} />
+          <span>
+            Bài viết này có nội dung trùng khớp với một bài viết trước đó
+            {post.duplicateOf ? (
+              <>
+                {' '}
+                của <strong>{post.duplicateOf.authorName}</strong> (
+                <Link to={`/posts/${post.duplicateOf.id}`} className="inline-link">
+                  xem bài gốc
+                </Link>
+                )
+              </>
+            ) : null}
+            . Hãy kiểm tra kỹ trước khi đăng lên X.
+          </span>
+        </div>
+      )}
+
       <div className="grid-two">
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <div className="stack">
           <PreviewEditor
             value={finalContent}
             rawContent={post.rawContent}
@@ -192,7 +236,7 @@ function PostPreviewContent({ id }: { id?: string }) {
           />
         </div>
 
-        <div className="stack">
+        <div className="stack sticky-sidebar">
           <XWebIntentCard
             text={finalContent}
             includeUrl={includeUrl}

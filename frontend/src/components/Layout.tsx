@@ -1,4 +1,4 @@
-import { Send } from 'lucide-react';
+import { ArrowLeft, Send } from 'lucide-react';
 import { Link, Outlet, useLocation } from 'react-router-dom';
 
 export function Layout() {
@@ -6,22 +6,27 @@ export function Layout() {
   const isDetailPage = location.pathname.startsWith('/posts/');
 
   return (
-    <div>
+    <div className="app-shell">
       <header className="topbar">
         <div className="topbar-inner">
           <Link to="/" className="brand">
-            <Send size={20} />
+            <span className="brand-mark" aria-hidden="true">
+              <Send size={17} />
+            </span>
             <span>Mezon → X Sync</span>
+            <span className="brand-sub">Web Intent</span>
           </Link>
 
-          <nav style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <nav className="topbar-nav">
             {isDetailPage ? (
-              <Link to="/" className="btn">
-                ← Danh sách bài viết
+              <Link to="/" className="btn btn-sm">
+                <ArrowLeft size={14} />
+                Danh sách bài viết
               </Link>
             ) : (
-              <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>
-                Dashboard quản lý đăng X (Web Intent)
+              <span className="topbar-hint">
+                <span className="status-dot-live" aria-hidden="true" />
+                Mezon Listener Active
               </span>
             )}
           </nav>

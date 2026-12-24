@@ -31,7 +31,9 @@ export function PreviewEditor({
 
   const charCount = countPostCharacters(value);
   const isOverLimit = charCount > X_MAX_CHAR_COUNT;
+  const isNearLimit = !isOverLimit && charCount >= 240;
   const remaining = X_MAX_CHAR_COUNT - charCount;
+  const progressPct = Math.min(100, Math.round((charCount / X_MAX_CHAR_COUNT) * 100));
 
   return (
     <section className="card compose-card">
@@ -98,9 +100,17 @@ export function PreviewEditor({
           )}
         </div>
 
-        <div className={`char-counter ${isOverLimit ? 'char-counter-over' : ''}`}>
-          <strong>{charCount}</strong> / {X_MAX_CHAR_COUNT} ký tự
-          {isOverLimit && <span> (vượt {Math.abs(remaining)} ký tự)</span>}
+        <div className="char-meter">
+          <div className="char-bar-track" aria-hidden="true">
+            <div
+              className={`char-bar-fill${isOverLimit ? ' over' : isNearLimit ? ' near' : ''}`}
+              style={{ width: `${progressPct}%` }}
+            />
+          </div>
+          <div className={`char-counter ${isOverLimit ? 'char-counter-over' : ''}`}>
+            <strong>{charCount}</strong> / {X_MAX_CHAR_COUNT} ký tự
+            {isOverLimit && <span> (vượt {Math.abs(remaining)})</span>}
+          </div>
         </div>
       </div>
 

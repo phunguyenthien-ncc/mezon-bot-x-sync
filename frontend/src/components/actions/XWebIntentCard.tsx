@@ -34,7 +34,7 @@ export function XWebIntentCard({
   };
 
   return (
-    <section className="card">
+    <section className="card intent-card">
       <div className="section-header">
         <div>
           <h2 className="section-title">Đăng lên X (Web Intent)</h2>

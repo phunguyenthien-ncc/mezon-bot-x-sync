@@ -53,7 +53,7 @@ export function DownloadAllButton({
     >
       {downloading ? (
         <>
-          <Loader2 size={compact ? 13 : 15} />
+          <Loader2 size={compact ? 13 : 15} className="spin" />
           <span>
             Đang tải {progress?.done ?? 0}/{progress?.total ?? attachments.length}...
           </span>
