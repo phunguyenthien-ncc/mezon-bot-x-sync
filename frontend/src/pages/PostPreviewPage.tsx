@@ -1,22 +1,17 @@
-import { AlertTriangle, ArrowLeft } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Ban, CheckCircle2, Clock, Sparkles, User } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { apiClient } from '../api/client';
 import { PostStatusActions } from '../components/actions/PostStatusActions';
 import { XWebIntentCard } from '../components/actions/XWebIntentCard';
 import { AlarmPanel } from '../components/alarm/AlarmPanel';
+import { ConfirmDialog } from '../components/common/ConfirmDialog';
 import { Toast, type ToastMessage, type ToastVariant } from '../components/common/Toast';
 import { AttachmentsGrid } from '../components/preview/AttachmentsGrid';
 import { PreviewEditor } from '../components/preview/PreviewEditor';
 import { UrlAttachmentBox } from '../components/preview/UrlAttachmentBox';
-import type { Post, PostStatus, UpsertAlarmPayload } from '../types/post';
-
-const STATUS_LABELS: Record<PostStatus, string> = {
-  pending: 'Chờ đăng',
-  scheduled: 'Đã hẹn giờ',
-  posted: 'Đã đăng',
-  ignored: 'Bỏ qua',
-};
+import type { Post, UpsertAlarmPayload } from '../types/post';
+import { formatDateTime, STATUS_LABELS } from '../utils/format';
 
 export function PostPreviewPage() {
   const { id } = useParams<{ id: string }>();
@@ -31,6 +26,9 @@ function PostPreviewContent({ id }: { id?: string }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
+  const [hasOpenedX, setHasOpenedX] = useState(false);
+  const [pendingStatusAction, setPendingStatusAction] = useState<'posted' | 'ignored' | null>(null);
+  const [updatingStatus, setUpdatingStatus] = useState(false);
 
   const showToast = useCallback((text: string, variant: ToastVariant = 'info') => {
     setToast({ id: Date.now(), text, variant });
@@ -85,18 +83,22 @@ function PostPreviewContent({ id }: { id?: string }) {
           {error ?? 'Không tìm thấy bài viết.'}
         </p>
         <Link to="/" className="btn">
-          <ArrowLeft size={16} /> Quay lại Dashboard
+          <ArrowLeft size={16} /> Quay lại danh sách
         </Link>
       </div>
     );
   }
 
   const attachments = Array.isArray(post.attachments) ? post.attachments : [];
+  const isPosted = post.status === 'posted';
+  const isIgnored = post.status === 'ignored';
+  const hasActiveAlarm = Boolean(post.alarm?.isEnabled);
+  const showPostPublishCue = hasOpenedX && !isPosted;
 
   const saveContent = async (value: string) => {
     if (!id) return;
     const updated = await apiClient.updatePost(id, { final_content: value });
-    setPost((current) => current ? { ...current, finalContent: updated.finalContent } : current);
+    setPost((current) => (current ? { ...current, finalContent: updated.finalContent } : current));
   };
 
   const saveUrl = async (payload: { include_url: boolean; custom_url: string | null }) => {
@@ -134,12 +136,16 @@ function PostPreviewContent({ id }: { id?: string }) {
     );
   };
 
-  const updateStatus = async (nextStatus: 'posted' | 'ignored') => {
-    if (!id) return;
+  const handleConfirmStatusUpdate = async () => {
+    if (!id || !pendingStatusAction) return;
+    const nextStatus = pendingStatusAction;
     try {
+      setUpdatingStatus(true);
       const updated = await apiClient.updatePost(id, { status: nextStatus });
       setPost(updated);
+      setPendingStatusAction(null);
       if (nextStatus === 'posted') {
+        setHasOpenedX(false);
         showToast('Đã đánh dấu bài viết là Đã đăng (tự động tắt báo thức).', 'success');
       } else {
         showToast('Đã chuyển bài viết sang trạng thái Bỏ qua.', 'info');
@@ -148,26 +154,90 @@ function PostPreviewContent({ id }: { id?: string }) {
       const message =
         err instanceof Error ? err.message : 'Không thể cập nhật trạng thái bài viết.';
       showToast(message, 'error');
-      throw err;
+    } finally {
+      setUpdatingStatus(false);
     }
   };
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-          <h1 style={{ margin: 0, fontSize: 20 }}>Preview bài viết</h1>
-          <span className={`badge badge-${post.status}`}>{STATUS_LABELS[post.status]}</span>
-          {post.isDuplicate && (
-            <span className="badge badge-duplicate">
-              <AlertTriangle size={12} /> Nghi trùng lặp
+      <header
+        className={`card detail-sticky-bar${showPostPublishCue ? ' highlight-cue' : ''}${
+          isPosted ? ' is-posted' : ''
+        }`}
+      >
+        <div className="detail-sticky-info">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <h1 style={{ margin: 0, fontSize: 19 }}>Preview bài viết</h1>
+            <span className={`badge badge-${post.status}`}>
+              <span className={`status-dot status-dot-${post.status}`} />
+              {STATUS_LABELS[post.status]}
+            </span>
+            {post.isDuplicate && (
+              <span className="badge badge-duplicate">
+                <AlertTriangle size={12} /> Nghi trùng lặp
+              </span>
+            )}
+          </div>
+
+          <div className="post-meta">
+            <span className="meta-item">
+              <User size={13} />
+              Tác giả: <strong style={{ color: 'var(--text)' }}>{post.authorName}</strong>
+            </span>
+            <span className="meta-item">
+              <Clock size={13} />
+              Tạo lúc: {formatDateTime(post.createdAt)}
+            </span>
+            {post.postedAt && (
+              <span className="meta-item" style={{ color: '#166534', fontWeight: 500 }}>
+                <CheckCircle2 size={13} />
+                Đã đăng: {formatDateTime(post.postedAt)}
+              </span>
+            )}
+          </div>
+        </div>
+
+        <div className="detail-sticky-actions">
+          {showPostPublishCue && (
+            <span className="detail-cue-pill">
+              <Sparkles size={13} /> Đã mở X — xác nhận sau khi đăng
             </span>
           )}
+
+          {isPosted ? (
+            <span className="posted-confirmed-pill">
+              <CheckCircle2 size={16} />
+              Đã đánh dấu đã đăng
+            </span>
+          ) : (
+            <>
+              <button
+                type="button"
+                className="btn btn-success btn-mark-posted"
+                onClick={() => setPendingStatusAction('posted')}
+                disabled={updatingStatus}
+              >
+                <CheckCircle2 size={17} />
+                {showPostPublishCue ? 'Đánh dấu đã đăng ngay' : 'Đánh dấu đã đăng'}
+              </button>
+
+              {!isIgnored && (
+                <button
+                  type="button"
+                  className="btn btn-danger btn-sm"
+                  onClick={() => setPendingStatusAction('ignored')}
+                  disabled={updatingStatus}
+                  title="Chuyển bài viết sang trạng thái Bỏ qua"
+                >
+                  <Ban size={14} />
+                  Bỏ qua
+                </button>
+              )}
+            </>
+          )}
         </div>
-        <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>
-          Tác giả: <strong>{post.authorName}</strong>
-        </span>
-      </div>
+      </header>
 
       <div className="grid-two">
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -198,7 +268,21 @@ function PostPreviewContent({ id }: { id?: string }) {
             includeUrl={includeUrl}
             customUrl={customUrl}
             attachmentCount={attachments.length}
-            onOpened={() => showToast('Đã mở khung soạn thảo X trong tab mới.', 'info')}
+            onOpened={() => {
+              setHasOpenedX(true);
+              showToast(
+                'Đã mở khung soạn thảo X. Sau khi bấm Post trên X, hãy nhấn "Đánh dấu đã đăng".',
+                'info',
+              );
+            }}
+          />
+
+          <PostStatusActions
+            status={post.status}
+            postedAt={post.postedAt}
+            highlighted={showPostPublishCue}
+            submitting={updatingStatus}
+            onRequestStatus={setPendingStatusAction}
           />
 
           <AlarmPanel
@@ -206,17 +290,37 @@ function PostPreviewContent({ id }: { id?: string }) {
             authorMezonId={post.authorMezonId}
             authorName={post.authorName}
             onSave={saveAlarm}
-            disabled={post.status === 'posted' || post.status === 'ignored'}
-          />
-
-          <PostStatusActions
-            status={post.status}
-            hasActiveAlarm={Boolean(post.alarm?.isEnabled)}
-            postedAt={post.postedAt}
-            onUpdateStatus={updateStatus}
+            disabled={isPosted || isIgnored}
           />
         </div>
       </div>
+
+      <ConfirmDialog
+        open={pendingStatusAction === 'posted'}
+        title="Xác nhận đánh dấu đã đăng?"
+        description={
+          hasActiveAlarm
+            ? 'Bài viết sẽ chuyển sang trạng thái Đã đăng và báo thức đang bật của bài viết này sẽ tự động tắt.'
+            : 'Bài viết sẽ chuyển sang trạng thái Đã đăng và lưu lại thời điểm hoàn tất.'
+        }
+        confirmLabel="Xác nhận đã đăng"
+        confirmVariant="success"
+        loading={updatingStatus}
+        onConfirm={() => void handleConfirmStatusUpdate()}
+        onCancel={() => setPendingStatusAction(null)}
+      />
+
+      <ConfirmDialog
+        open={pendingStatusAction === 'ignored'}
+        title="Xác nhận bỏ qua bài viết?"
+        description="Bài viết sẽ chuyển sang trạng thái Bỏ qua để ẩn khỏi danh sách chờ đăng."
+        confirmLabel="Xác nhận bỏ qua"
+        confirmVariant="danger"
+        loading={updatingStatus}
+        onConfirm={() => void handleConfirmStatusUpdate()}
+        onCancel={() => setPendingStatusAction(null)}
+      />
+
       <Toast toast={toast} onClose={handleCloseToast} />
     </div>
   );

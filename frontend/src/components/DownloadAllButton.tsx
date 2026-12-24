@@ -6,6 +6,7 @@ import { downloadAllAttachments, type DownloadAllResult } from '../utils/downloa
 interface DownloadAllButtonProps {
   attachments: PostAttachment[];
   compact?: boolean;
+  iconOnly?: boolean;
   stopPropagation?: boolean;
   onComplete?: (result: DownloadAllResult) => void;
 }
@@ -13,6 +14,7 @@ interface DownloadAllButtonProps {
 export function DownloadAllButton({
   attachments,
   compact = false,
+  iconOnly = false,
   stopPropagation = false,
   onComplete,
 }: DownloadAllButtonProps) {
@@ -45,23 +47,32 @@ export function DownloadAllButton({
   return (
     <button
       type="button"
-      className="btn"
-      style={compact ? { padding: '4px 10px', fontSize: 12 } : undefined}
+      className={`btn${iconOnly ? ' btn-icon-xs' : ''}`}
+      style={
+        iconOnly
+          ? undefined
+          : compact
+            ? { padding: '4px 10px', fontSize: 12 }
+            : undefined
+      }
       onClick={(event) => void handleClick(event)}
       disabled={downloading}
+      aria-label={`Tải nhanh toàn bộ ${attachments.length} tệp đính kèm`}
       title={`Tải nhanh toàn bộ ${attachments.length} tệp đính kèm`}
     >
       {downloading ? (
         <>
-          <Loader2 size={compact ? 13 : 15} />
-          <span>
-            Đang tải {progress?.done ?? 0}/{progress?.total ?? attachments.length}...
-          </span>
+          <Loader2 size={iconOnly || compact ? 13 : 15} className="spin" />
+          {!iconOnly && (
+            <span>
+              Đang tải {progress?.done ?? 0}/{progress?.total ?? attachments.length}...
+            </span>
+          )}
         </>
       ) : (
         <>
-          <Download size={compact ? 13 : 15} />
-          <span>Tải tất cả ({attachments.length})</span>
+          <Download size={iconOnly || compact ? 13 : 15} />
+          {!iconOnly && <span>Tải tất cả ({attachments.length})</span>}
         </>
       )}
     </button>

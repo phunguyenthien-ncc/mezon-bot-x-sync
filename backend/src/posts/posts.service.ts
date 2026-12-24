@@ -4,12 +4,29 @@ import { computeContentHash, normalizeForHash } from '../common/text-hash';
 import { PrismaService } from '../prisma/prisma.service';
 import type { IngestMezonMessageInput } from './posts.types';
 
+export type PostSortOption =
+  | 'priority'
+  | 'priority_oldest'
+  | 'newest'
+  | 'oldest'
+  | 'author_asc'
+  | 'author_desc';
+
 export interface ListPostsQuery {
   page: number;
   limit: number;
   status?: PostStatus;
   isDuplicate?: boolean;
   search?: string;
+  sort?: PostSortOption;
+}
+
+export interface PostStatusCounts {
+  all: number;
+  pending: number;
+  scheduled: number;
+  posted: number;
+  ignored: number;
 }
 
 export interface UpdatePostInput {
@@ -86,27 +103,54 @@ export class PostsService {
     }
   }
 
-  async listPosts(query: ListPostsQuery) {
-    const where: Prisma.PostWhereInput = {};
-    if (query.status) {
-      where.status = query.status;
+  private resolveOrderBy(
+    sort: PostSortOption = 'priority',
+  ): Prisma.PostOrderByWithRelationInput | Prisma.PostOrderByWithRelationInput[] {
+    switch (sort) {
+      case 'priority_oldest':
+        return [{ status: 'asc' }, { createdAt: 'asc' }];
+      case 'newest':
+        return { createdAt: 'desc' };
+      case 'oldest':
+        return { createdAt: 'asc' };
+      case 'author_asc':
+        return [{ authorName: 'asc' }, { createdAt: 'desc' }];
+      case 'author_desc':
+        return [{ authorName: 'desc' }, { createdAt: 'desc' }];
+      case 'priority':
+      default:
+        return [
+          { status: 'asc' },
+          { postedAt: { sort: 'desc', nulls: 'last' } },
+          { createdAt: 'desc' },
+        ];
     }
+  }
+
+  async listPosts(query: ListPostsQuery) {
+    const baseWhere: Prisma.PostWhereInput = {};
     if (typeof query.isDuplicate === 'boolean') {
-      where.isDuplicate = query.isDuplicate;
+      baseWhere.isDuplicate = query.isDuplicate;
     }
     if (query.search) {
-      where.OR = [
+      baseWhere.OR = [
         { rawContent: { contains: query.search, mode: 'insensitive' } },
         { finalContent: { contains: query.search, mode: 'insensitive' } },
         { authorName: { contains: query.search, mode: 'insensitive' } },
       ];
     }
 
+    const where: Prisma.PostWhereInput = { ...baseWhere };
+    if (query.status) {
+      where.status = query.status;
+    }
+
     const skip = (query.page - 1) * query.limit;
-    const [items, total] = await this.prisma.$transaction([
+    const orderBy = this.resolveOrderBy(query.sort);
+    const [items, total, groupedCounts] = await this.prisma.$transaction([
       this.prisma.post.findMany({
         where,
-        orderBy: { createdAt: 'desc' },
+        orderBy,
         skip,
         take: query.limit,
         include: {
@@ -117,7 +161,26 @@ export class PostsService {
         },
       }),
       this.prisma.post.count({ where }),
+      this.prisma.post.groupBy({
+        by: ['status'],
+        where: baseWhere,
+        _count: { _all: true },
+        orderBy: { status: 'asc' },
+      }),
     ]);
+
+    const statusCounts: PostStatusCounts = {
+      all: 0,
+      pending: 0,
+      scheduled: 0,
+      posted: 0,
+      ignored: 0,
+    };
+    for (const row of groupedCounts) {
+      const count = typeof row._count === 'object' && row._count ? (row._count._all ?? 0) : 0;
+      statusCounts[row.status] = count;
+      statusCounts.all += count;
+    }
 
     return {
       items,
@@ -125,6 +188,7 @@ export class PostsService {
       page: query.page,
       limit: query.limit,
       totalPages: Math.max(1, Math.ceil(total / query.limit)),
+      statusCounts,
     };
   }
 

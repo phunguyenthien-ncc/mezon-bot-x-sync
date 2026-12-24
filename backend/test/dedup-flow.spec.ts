@@ -124,6 +124,19 @@ function createInMemoryPrisma() {
     count: jest.fn(async ({ where }: { where?: { isDuplicate?: boolean; status?: PostStatus } }) => {
       return findPost(where ?? {}).length;
     }),
+    groupBy: jest.fn(
+      async ({ where }: { where?: { isDuplicate?: boolean; status?: PostStatus } }) => {
+        const matched = findPost(where ?? {});
+        const counts = new Map<PostStatus, number>();
+        for (const row of matched) {
+          counts.set(row.status, (counts.get(row.status) ?? 0) + 1);
+        }
+        return Array.from(counts.entries()).map(([status, count]) => ({
+          status,
+          _count: { _all: count },
+        }));
+      },
+    ),
   };
 
   const prisma = {

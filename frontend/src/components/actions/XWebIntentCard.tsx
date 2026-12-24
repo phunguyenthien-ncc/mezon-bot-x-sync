@@ -46,7 +46,10 @@ export function XWebIntentCard({
     <section className="card">
       <div className="section-header">
         <div>
-          <h2 className="section-title">Đăng lên X (Web Intent)</h2>
+          <span className="step-kicker">Bước 1 · Soạn thảo & Đăng</span>
+          <h2 className="section-title" style={{ marginTop: 2 }}>
+            Đăng lên X (Web Intent)
+          </h2>
           <p className="section-subtitle">
             Mở trình soạn thảo chính thức của X trong tab mới với nội dung đã chuẩn bị sẵn.
           </p>

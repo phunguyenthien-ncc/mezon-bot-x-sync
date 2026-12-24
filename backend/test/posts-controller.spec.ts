@@ -29,7 +29,7 @@ describe('PostsController (MX-06)', () => {
     });
   });
 
-  it('parses status, is_duplicate, search, page, and limit filters', async () => {
+  it('parses status, is_duplicate, search, sort, page, and limit filters', async () => {
     const service = createMockService();
     service.listPosts.mockResolvedValue({ items: [], total: 0, page: 2, limit: 10, totalPages: 1 });
 
@@ -40,6 +40,7 @@ describe('PostsController (MX-06)', () => {
       status: 'scheduled',
       is_duplicate: 'true',
       search: '  mezon  ',
+      sort: 'priority_oldest',
     });
 
     expect(service.listPosts).toHaveBeenCalledWith({
@@ -48,14 +49,16 @@ describe('PostsController (MX-06)', () => {
       status: PostStatus.scheduled,
       isDuplicate: true,
       search: 'mezon',
+      sort: 'priority_oldest',
     });
   });
 
-  it('rejects invalid status or out-of-range pagination', async () => {
+  it('rejects invalid status, sort, or out-of-range pagination', async () => {
     const service = createMockService();
     const controller = new PostsController(service as unknown as PostsService);
 
     await expect(controller.list({ status: 'unknown' })).rejects.toThrow(BadRequestException);
+    await expect(controller.list({ sort: 'random' })).rejects.toThrow(BadRequestException);
     await expect(controller.list({ limit: '500' })).rejects.toThrow(BadRequestException);
     await expect(controller.list({ is_duplicate: 'maybe' })).rejects.toThrow(BadRequestException);
   });

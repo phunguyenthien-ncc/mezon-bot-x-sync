@@ -46,12 +46,29 @@ export interface Post {
   duplicateOf?: PostDuplicateRef | null;
 }
 
+export type PostSortOption =
+  | 'priority'
+  | 'priority_oldest'
+  | 'newest'
+  | 'oldest'
+  | 'author_asc'
+  | 'author_desc';
+
+export interface PostStatusCounts {
+  all: number;
+  pending: number;
+  scheduled: number;
+  posted: number;
+  ignored: number;
+}
+
 export interface PostsListResponse {
   items: Post[];
   total: number;
   page: number;
   limit: number;
   totalPages: number;
+  statusCounts?: PostStatusCounts;
 }
 
 export interface ListPostsParams {
@@ -60,6 +77,7 @@ export interface ListPostsParams {
   status?: PostStatus;
   isDuplicate?: boolean;
   search?: string;
+  sort?: PostSortOption;
 }
 
 export interface UpdatePostPayload {
