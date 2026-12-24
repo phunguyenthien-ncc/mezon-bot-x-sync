@@ -679,6 +679,25 @@ code {
   transition: all 0.18s ease;
   text-align: left;
   font-family: inherit;
+  position: relative;
+  overflow: hidden;
+}
+
+.stat-tile::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: linear-gradient(90deg, #4f46e5 0%, #0ea5e9 100%);
+  opacity: 0;
+  transition: opacity 0.18s ease;
+}
+
+.stat-tile:hover::after,
+.stat-tile.active::after {
+  opacity: 1;
 }
 
 .stat-tile:hover {

@@ -33,9 +33,10 @@ export function Layout() {
         <div className="topbar-inner">
           <Link to="/" className="brand">
             <span className="brand-mark" aria-hidden="true">
-              <Send size={15} />
+              <Send size={17} />
             </span>
             <span>Mezon → X Sync</span>
+            <span className="brand-sub">Studio</span>
           </Link>
 
           <nav className="topbar-nav">
