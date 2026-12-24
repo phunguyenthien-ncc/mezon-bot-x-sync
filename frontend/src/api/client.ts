@@ -104,6 +104,9 @@ export const apiClient = {
     if (params.search?.trim()) {
       query.set('search', params.search.trim());
     }
+    if (params.sort) {
+      query.set('sort', params.sort);
+    }
     const qs = query.toString();
     return requestJson<PostsListResponse>(`/api/posts${qs ? `?${qs}` : ''}`);
   },

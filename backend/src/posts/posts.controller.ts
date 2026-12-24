@@ -38,12 +38,22 @@ const booleanQuerySchema = z.preprocess(
     .optional(),
 );
 
+const POST_SORT_VALUES = [
+  'priority',
+  'priority_oldest',
+  'newest',
+  'oldest',
+  'author_asc',
+  'author_desc',
+] as const;
+
 const listPostsQuerySchema = z.object({
   page: z.preprocess(emptyToUndefined, z.coerce.number().int().min(1).default(1)),
   limit: z.preprocess(emptyToUndefined, z.coerce.number().int().min(1).max(100).default(20)),
   status: z.preprocess(emptyToUndefined, z.nativeEnum(PostStatus).optional()),
   is_duplicate: booleanQuerySchema,
   search: z.preprocess(emptyToUndefined, z.string().trim().max(200).optional()),
+  sort: z.preprocess(emptyToUndefined, z.enum(POST_SORT_VALUES).optional()),
 });
 
 const updatePostSchema = z
@@ -94,6 +104,7 @@ export class PostsController {
       status: parsed.data.status,
       isDuplicate: parsed.data.is_duplicate,
       search: parsed.data.search,
+      ...(parsed.data.sort ? { sort: parsed.data.sort } : {}),
     });
   }
 
