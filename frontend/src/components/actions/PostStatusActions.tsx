@@ -1,107 +1,88 @@
-import { Ban, CheckCircle2 } from 'lucide-react';
-import { useState } from 'react';
+import { Ban, CheckCircle2, Sparkles } from 'lucide-react';
 import type { PostStatus } from '../../types/post';
-import { ConfirmDialog } from '../common/ConfirmDialog';
+import { formatDateTime } from '../../utils/format';
 
 interface PostStatusActionsProps {
   status: PostStatus;
-  hasActiveAlarm: boolean;
   postedAt: string | null;
-  onUpdateStatus: (nextStatus: 'posted' | 'ignored') => Promise<void>;
+  highlighted?: boolean;
+  submitting?: boolean;
+  onRequestStatus: (nextStatus: 'posted' | 'ignored') => void;
 }
 
 export function PostStatusActions({
   status,
-  hasActiveAlarm,
   postedAt,
-  onUpdateStatus,
+  highlighted = false,
+  submitting = false,
+  onRequestStatus,
 }: PostStatusActionsProps) {
-  const [pendingAction, setPendingAction] = useState<'posted' | 'ignored' | null>(null);
-  const [submitting, setSubmitting] = useState(false);
-
-  const handleConfirm = async () => {
-    if (!pendingAction) return;
-    try {
-      setSubmitting(true);
-      await onUpdateStatus(pendingAction);
-      setPendingAction(null);
-    } catch {
-      // Error toast is already handled by parent onUpdateStatus
-    } finally {
-      setSubmitting(false);
-    }
-  };
+  const isPosted = status === 'posted';
+  const isIgnored = status === 'ignored';
 
   return (
-    <section className="card">
-      <div className="section-header" style={{ marginBottom: 10 }}>
+    <section
+      className={`card status-action-card${highlighted && !isPosted ? ' highlighted' : ''}${
+        isPosted ? ' completed' : ''
+      }`}
+    >
+      <div className="section-header" style={{ marginBottom: 12 }}>
         <div>
-          <h2 className="section-title">Cập nhật trạng thái</h2>
+          <span className="step-kicker">
+            {isPosted ? 'Hoàn tất' : 'Bước 2 · Sau khi bấm Post trên X'}
+          </span>
+          <h2 className="section-title" style={{ marginTop: 2 }}>
+            {isPosted ? 'Bài viết đã được đăng' : 'Xác nhận đã đăng lên X'}
+          </h2>
           <p className="section-subtitle">
-            Sau khi bấm Post trên X, hãy đánh dấu đã đăng để tự động tắt báo thức nhắc lịch.
+            {isPosted
+              ? 'Trạng thái đã được cập nhật và báo thức nhắc lịch (nếu có) đã tự động tắt.'
+              : 'Nhấn nút bên dưới ngay sau khi đăng xong trên X để cập nhật danh sách và tắt báo thức.'}
           </p>
         </div>
       </div>
 
-      <div className="status-actions-row">
+      {highlighted && !isPosted && (
+        <div className="post-opened-hint">
+          <Sparkles size={15} />
+          <span>Bạn vừa mở trình soạn thảo X. Đã đăng bài xong chưa?</span>
+        </div>
+      )}
+
+      <div className="status-actions-stack">
         <button
           type="button"
-          className="btn btn-success"
-          onClick={() => setPendingAction('posted')}
-          disabled={status === 'posted' || submitting}
+          className="btn btn-success btn-full btn-mark-posted"
+          onClick={() => onRequestStatus('posted')}
+          disabled={isPosted || submitting}
         >
-          <CheckCircle2 size={15} />
-          {status === 'posted' ? 'Đã đánh dấu đã đăng' : 'Đánh dấu đã đăng'}
+          <CheckCircle2 size={18} />
+          {isPosted
+            ? 'Đã đánh dấu đã đăng'
+            : highlighted
+              ? 'Đánh dấu đã đăng ngay'
+              : 'Đánh dấu đã đăng'}
         </button>
 
-        <button
-          type="button"
-          className="btn btn-danger"
-          onClick={() => setPendingAction('ignored')}
-          disabled={status === 'ignored' || submitting}
-        >
-          <Ban size={15} />
-          {status === 'ignored' ? 'Đã bỏ qua' : 'Bỏ qua'}
-        </button>
+        {!isPosted && (
+          <button
+            type="button"
+            className="btn btn-danger btn-sm"
+            style={{ width: '100%' }}
+            onClick={() => onRequestStatus('ignored')}
+            disabled={isIgnored || submitting}
+          >
+            <Ban size={14} />
+            {isIgnored ? 'Đã bỏ qua bài viết này' : 'Bỏ qua bài viết này'}
+          </button>
+        )}
       </div>
 
       {postedAt && (
         <p className="field-hint text-muted" style={{ marginTop: 10 }}>
-          Đã đăng lúc:{' '}
-          <strong>
-            {new Intl.DateTimeFormat('vi-VN', {
-              dateStyle: 'medium',
-              timeStyle: 'short',
-            }).format(new Date(postedAt))}
-          </strong>
+          Đã đăng lúc: <strong>{formatDateTime(postedAt)}</strong>
         </p>
       )}
-
-      <ConfirmDialog
-        open={pendingAction === 'posted'}
-        title="Xác nhận đánh dấu đã đăng?"
-        description={
-          hasActiveAlarm
-            ? 'Bài viết sẽ chuyển sang trạng thái Đã đăng và báo thức đang bật của bài viết này sẽ tự động tắt.'
-            : 'Bài viết sẽ chuyển sang trạng thái Đã đăng và lưu lại thời điểm hoàn tất.'
-        }
-        confirmLabel="Xác nhận đã đăng"
-        confirmVariant="success"
-        loading={submitting}
-        onConfirm={() => void handleConfirm()}
-        onCancel={() => setPendingAction(null)}
-      />
-
-      <ConfirmDialog
-        open={pendingAction === 'ignored'}
-        title="Xác nhận bỏ qua bài viết?"
-        description="Bài viết sẽ chuyển sang trạng thái Bỏ qua để ẩn khỏi danh sách chờ đăng."
-        confirmLabel="Xác nhận bỏ qua"
-        confirmVariant="danger"
-        loading={submitting}
-        onConfirm={() => void handleConfirm()}
-        onCancel={() => setPendingAction(null)}
-      />
     </section>
   );
 }

@@ -1,24 +1,25 @@
-import { AlertTriangle, ArrowLeft, Calendar, User } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Check, Edit3, Eye, Loader2 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { apiClient } from '../api/client';
 import { PostStatusActions } from '../components/actions/PostStatusActions';
 import { XWebIntentCard } from '../components/actions/XWebIntentCard';
 import { AlarmPanel } from '../components/alarm/AlarmPanel';
+import { ConfirmDialog } from '../components/common/ConfirmDialog';
 import { Toast, type ToastMessage, type ToastVariant } from '../components/common/Toast';
 import { AttachmentsGrid } from '../components/preview/AttachmentsGrid';
+import { DuplicateReviewPanel } from '../components/preview/DuplicateReviewPanel';
 import { LiveXPreview } from '../components/preview/LiveXPreview';
-import { PreviewEditor } from '../components/preview/PreviewEditor';
+import { PreviewEditor, type DraftSaveStatus } from '../components/preview/PreviewEditor';
 import { UrlAttachmentBox } from '../components/preview/UrlAttachmentBox';
-import type { Post, PostStatus, UpsertAlarmPayload } from '../types/post';
+import { EmptyState } from '../components/ui/EmptyState';
+import { DetailStudioSkeleton } from '../components/ui/Skeleton';
+import { AuthorAvatar, DuplicateBadge, StatusBadge } from '../components/ui/StatusBadge';
+import { useWorkspace } from '../context/WorkspaceContext';
+import type { Post, UpsertAlarmPayload } from '../types/post';
 import { formatDateTime } from '../utils/format';
 
-const STATUS_LABELS: Record<PostStatus, string> = {
-  pending: 'Chờ đăng',
-  scheduled: 'Đã hẹn giờ',
-  posted: 'Đã đăng',
-  ignored: 'Bỏ qua',
-};
+type LeftWorkspaceTab = 'editor' | 'preview';
 
 export function PostPreviewPage() {
   const { id } = useParams<{ id: string }>();
@@ -26,6 +27,7 @@ export function PostPreviewPage() {
 }
 
 function PostPreviewContent({ id }: { id?: string }) {
+  const { refreshCounts, refreshNonce } = useWorkspace();
   const [post, setPost] = useState<Post | null>(null);
   const [finalContent, setFinalContent] = useState('');
   const [includeUrl, setIncludeUrl] = useState(false);
@@ -33,6 +35,17 @@ function PostPreviewContent({ id }: { id?: string }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
+  const [leftTab, setLeftTab] = useState<LeftWorkspaceTab>('editor');
+  const [hasOpenedX, setHasOpenedX] = useState(false);
+  const [pendingStatusAction, setPendingStatusAction] = useState<'posted' | 'ignored' | null>(
+    null,
+  );
+  const [updatingStatus, setUpdatingStatus] = useState(false);
+  const [draftState, setDraftState] = useState<{
+    status: DraftSaveStatus;
+    error: string;
+    retry: () => void;
+  }>({ status: 'idle', error: '', retry: () => undefined });
 
   const showToast = useCallback((text: string, variant: ToastVariant = 'info') => {
     setToast({ id: Date.now(), text, variant });
@@ -70,48 +83,37 @@ function PostPreviewContent({ id }: { id?: string }) {
     return () => {
       cancelled = true;
     };
-  }, [id]);
+  }, [id, refreshNonce]);
 
   if (loading) {
-    return (
-      <div className="stack" aria-busy="true">
-        <div className="preview-hero">
-          <div className="skeleton" style={{ width: 220, height: 24 }} />
-          <div className="skeleton" style={{ width: 160, height: 18 }} />
-        </div>
-        <div className="grid-two">
-          <div className="card stack">
-            <div className="skeleton" style={{ width: 180, height: 20 }} />
-            <div className="skeleton" style={{ width: '100%', height: 180 }} />
-          </div>
-          <div className="card stack">
-            <div className="skeleton" style={{ width: 160, height: 20 }} />
-            <div className="skeleton" style={{ width: '100%', height: 46 }} />
-          </div>
-        </div>
-      </div>
-    );
+    return <DetailStudioSkeleton />;
   }
 
   if (error || !post) {
     return (
-      <div className="card">
-        <p style={{ color: 'var(--danger)', marginTop: 0 }}>
-          {error ?? 'Không tìm thấy bài viết.'}
-        </p>
-        <Link to="/" className="btn">
-          <ArrowLeft size={16} /> Quay lại Dashboard
-        </Link>
-      </div>
+      <EmptyState
+        icon={<AlertTriangle size={20} className="text-danger" />}
+        title="Không thể mở bài viết"
+        description={error ?? 'Bài viết không tồn tại hoặc đã bị xóa khỏi hàng đợi.'}
+        action={
+          <Link to="/" className="btn btn-sm">
+            <ArrowLeft size={14} /> Quay lại Không gian xuất bản
+          </Link>
+        }
+      />
     );
   }
 
   const attachments = Array.isArray(post.attachments) ? post.attachments : [];
+  const isPosted = post.status === 'posted';
+  const isIgnored = post.status === 'ignored';
+  const hasActiveAlarm = Boolean(post.alarm?.isEnabled);
+  const showPostPublishCue = hasOpenedX && !isPosted;
 
   const saveContent = async (value: string) => {
     if (!id) return;
     const updated = await apiClient.updatePost(id, { final_content: value });
-    setPost((current) => current ? { ...current, finalContent: updated.finalContent } : current);
+    setPost((current) => (current ? { ...current, finalContent: updated.finalContent } : current));
   };
 
   const saveUrl = async (payload: { include_url: boolean; custom_url: string | null }) => {
@@ -135,26 +137,28 @@ function PostPreviewContent({ id }: { id?: string }) {
       } else if (!savedAlarm.isEnabled && current.status === 'scheduled') {
         nextStatus = 'pending';
       }
-      return {
-        ...current,
-        status: nextStatus,
-        alarm: savedAlarm,
-      };
+      return { ...current, status: nextStatus, alarm: savedAlarm };
     });
+    void refreshCounts();
     showToast(
       savedAlarm.isEnabled
-        ? `Đã bật báo thức lúc ${savedAlarm.alarmTime}.`
+        ? `Đã bật báo thức nhắc lịch lúc ${savedAlarm.alarmTime}.`
         : 'Đã lưu và tắt báo thức.',
       'success',
     );
   };
 
-  const updateStatus = async (nextStatus: 'posted' | 'ignored') => {
-    if (!id) return;
+  const handleConfirmStatusUpdate = async () => {
+    if (!id || !pendingStatusAction) return;
+    const nextStatus = pendingStatusAction;
     try {
+      setUpdatingStatus(true);
       const updated = await apiClient.updatePost(id, { status: nextStatus });
       setPost(updated);
+      setPendingStatusAction(null);
+      void refreshCounts();
       if (nextStatus === 'posted') {
+        setHasOpenedX(false);
         showToast('Đã đánh dấu bài viết là Đã đăng (tự động tắt báo thức).', 'success');
       } else {
         showToast('Đã chuyển bài viết sang trạng thái Bỏ qua.', 'info');
@@ -163,94 +167,132 @@ function PostPreviewContent({ id }: { id?: string }) {
       const message =
         err instanceof Error ? err.message : 'Không thể cập nhật trạng thái bài viết.';
       showToast(message, 'error');
-      throw err;
+    } finally {
+      setUpdatingStatus(false);
     }
   };
 
   return (
-    <div className="stack">
-      <div className="preview-hero">
-        <div className="preview-hero-left">
-          <h1 className="page-title" style={{ fontSize: 20 }}>
-            Preview bài viết
-          </h1>
-          <span className={`badge badge-${post.status}`}>{STATUS_LABELS[post.status]}</span>
-          {post.isDuplicate && (
-            <span className="badge badge-duplicate">
-              <AlertTriangle size={12} /> Nghi trùng lặp
+    <div style={{ maxWidth: 1120, margin: '0 auto' }}>
+      <header className="calm-header" style={{ marginBottom: 16 }}>
+        <div className="doc-header-left">
+          <AuthorAvatar name={post.authorName} size={30} />
+          <strong style={{ fontSize: 15 }}>{post.authorName}</strong>
+          <StatusBadge status={post.status} />
+          {post.isDuplicate && <DuplicateBadge />}
+          <span className="post-time">· {formatDateTime(post.createdAt)}</span>
+        </div>
+
+        <div className="doc-header-right" style={{ fontSize: 12.5 }}>
+          {draftState.status === 'saving' && (
+            <span className="text-muted" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+              <Loader2 size={13} className="spin" /> Đang lưu...
             </span>
+          )}
+          {draftState.status === 'saved' && (
+            <span className="text-success" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+              <Check size={13} /> Đã lưu
+            </span>
+          )}
+          {draftState.status === 'dirty' && <span className="text-muted">Chưa lưu</span>}
+          {draftState.status === 'error' && (
+            <span className="text-danger" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              Lưu lỗi
+              <button type="button" className="link-btn" onClick={draftState.retry}>
+                Thử lại
+              </button>
+            </span>
+          )}
+
+          <div className="status-tabs" role="tablist" aria-label="Chế độ xem bài viết">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={leftTab === 'editor'}
+              className={`tab-btn${leftTab === 'editor' ? ' active' : ''}`}
+              onClick={() => setLeftTab('editor')}
+            >
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <Edit3 size={13} /> Biên tập & Media
+              </span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={leftTab === 'preview'}
+              className={`tab-btn${leftTab === 'preview' ? ' active' : ''}`}
+              onClick={() => setLeftTab('preview')}
+            >
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <Eye size={13} /> Xem trước trên X
+              </span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {post.isDuplicate && (
+        <DuplicateReviewPanel currentContent={finalContent} duplicateOf={post.duplicateOf} />
+      )}
+
+      <div className="studio-grid">
+        <div className="stack">
+          {leftTab === 'editor' ? (
+            <>
+              <PreviewEditor
+                value={finalContent}
+                rawContent={post.rawContent}
+                onChange={setFinalContent}
+                onSave={saveContent}
+                onSaveStatusChange={setDraftState}
+              />
+              <UrlAttachmentBox
+                includeUrl={includeUrl}
+                customUrl={customUrl}
+                onChange={({ includeUrl: nextInclude, customUrl: nextUrl }) => {
+                  setIncludeUrl(nextInclude);
+                  setCustomUrl(nextUrl);
+                }}
+                onSave={saveUrl}
+              />
+              <AttachmentsGrid
+                attachments={attachments}
+                onNotify={(message, variant) => showToast(message, variant ?? 'info')}
+              />
+            </>
+          ) : (
+            <LiveXPreview
+              authorName={post.authorName}
+              text={finalContent}
+              includeUrl={includeUrl}
+              customUrl={customUrl}
+              attachments={attachments}
+            />
           )}
         </div>
 
-        <div className="preview-hero-meta">
-          <span className="meta-chip">
-            <User size={14} />
-            <strong>{post.authorName}</strong>
-          </span>
-          <span className="meta-chip">
-            <Calendar size={14} />
-            {formatDateTime(post.createdAt)}
-          </span>
-        </div>
-      </div>
-
-      {post.isDuplicate && (
-        <div className="alert alert-danger" style={{ marginTop: 0 }} role="alert">
-          <AlertTriangle size={16} />
-          <span>
-            Bài viết này có nội dung trùng khớp với một bài viết trước đó
-            {post.duplicateOf ? (
-              <>
-                {' '}
-                của <strong>{post.duplicateOf.authorName}</strong> (
-                <Link to={`/posts/${post.duplicateOf.id}`} className="inline-link">
-                  xem bài gốc
-                </Link>
-                )
-              </>
-            ) : null}
-            . Hãy kiểm tra kỹ trước khi đăng lên X.
-          </span>
-        </div>
-      )}
-
-      <div className="grid-two">
-        <div className="stack">
-          <PreviewEditor
-            value={finalContent}
-            rawContent={post.rawContent}
-            onChange={setFinalContent}
-            onSave={saveContent}
-          />
-          <UrlAttachmentBox
-            includeUrl={includeUrl}
-            customUrl={customUrl}
-            onChange={({ includeUrl: nextInclude, customUrl: nextUrl }) => {
-              setIncludeUrl(nextInclude);
-              setCustomUrl(nextUrl);
-            }}
-            onSave={saveUrl}
-          />
-          <AttachmentsGrid
-            attachments={attachments}
-            onNotify={(message, variant) => showToast(message, variant ?? 'info')}
-          />
-          <LiveXPreview
-            authorName={post.authorName}
-            text={finalContent}
-            includeUrl={includeUrl}
-            customUrl={customUrl}
-            attachments={attachments}
-          />
-        </div>
-
-        <div className="stack sticky-sidebar">
+        <div className="stack sticky-col">
           <XWebIntentCard
             text={finalContent}
             includeUrl={includeUrl}
             customUrl={customUrl}
             attachmentCount={attachments.length}
-            onOpened={() => showToast('Đã mở khung soạn thảo X trong tab mới.', 'info')}
+            isDuplicate={post.isDuplicate}
+            onOpened={() => {
+              setHasOpenedX(true);
+              showToast(
+                'Đã mở khung soạn thảo X. Sau khi bấm Post trên X, hãy nhấn "Đánh dấu đã đăng".',
+                'info',
+              );
+            }}
+          />
+
+          <PostStatusActions
+            status={post.status}
+            postedAt={post.postedAt}
+            highlighted={showPostPublishCue}
+            submitting={updatingStatus}
+            onRequestStatus={setPendingStatusAction}
           />
 
           <AlarmPanel
@@ -258,17 +300,37 @@ function PostPreviewContent({ id }: { id?: string }) {
             authorMezonId={post.authorMezonId}
             authorName={post.authorName}
             onSave={saveAlarm}
-            disabled={post.status === 'posted' || post.status === 'ignored'}
-          />
-
-          <PostStatusActions
-            status={post.status}
-            hasActiveAlarm={Boolean(post.alarm?.isEnabled)}
-            postedAt={post.postedAt}
-            onUpdateStatus={updateStatus}
+            disabled={isPosted || isIgnored}
           />
         </div>
       </div>
+
+      <ConfirmDialog
+        open={pendingStatusAction === 'posted'}
+        title="Xác nhận đánh dấu đã đăng?"
+        description={
+          hasActiveAlarm
+            ? 'Bài viết sẽ chuyển sang trạng thái Đã đăng và báo thức đang bật của bài viết này sẽ tự động tắt.'
+            : 'Bài viết sẽ chuyển sang trạng thái Đã đăng và lưu lại thời điểm hoàn tất.'
+        }
+        confirmLabel="Xác nhận đã đăng"
+        confirmVariant="success"
+        loading={updatingStatus}
+        onConfirm={() => void handleConfirmStatusUpdate()}
+        onCancel={() => setPendingStatusAction(null)}
+      />
+
+      <ConfirmDialog
+        open={pendingStatusAction === 'ignored'}
+        title="Xác nhận bỏ qua bài viết?"
+        description="Bài viết sẽ chuyển sang trạng thái Bỏ qua để ẩn khỏi danh sách chờ đăng."
+        confirmLabel="Xác nhận bỏ qua"
+        confirmVariant="danger"
+        loading={updatingStatus}
+        onConfirm={() => void handleConfirmStatusUpdate()}
+        onCancel={() => setPendingStatusAction(null)}
+      />
+
       <Toast toast={toast} onClose={handleCloseToast} />
     </div>
   );

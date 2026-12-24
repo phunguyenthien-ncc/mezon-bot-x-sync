@@ -1,19 +1,74 @@
-import { AlertTriangle, Check, Copy, Loader2, RotateCcw, Save } from 'lucide-react';
-import { useState } from 'react';
+import {
+  AlertTriangle,
+  Check,
+  Columns2,
+  Copy,
+  Edit3,
+  Loader2,
+  RotateCcw,
+  Save,
+} from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { countPostCharacters, X_MAX_CHAR_COUNT } from '../../utils/xWebIntent';
 import { useDraftSave } from './useDraftSave';
 
-export const X_MAX_CHAR_COUNT = 280;
+export { countPostCharacters, X_MAX_CHAR_COUNT };
 
-export function countPostCharacters(text: string): number {
-  return Array.from(text).length;
-}
+export type DraftSaveStatus = 'idle' | 'dirty' | 'saving' | 'saved' | 'error';
 
 interface PreviewEditorProps {
   value: string;
   rawContent: string;
   onChange: (nextValue: string) => void;
   onSave: (valueToSave: string) => Promise<void>;
+  onSaveStatusChange?: (state: {
+    status: DraftSaveStatus;
+    error: string;
+    retry: () => void;
+  }) => void;
   disabled?: boolean;
+}
+
+function CharacterProgress({ count, max }: { count: number; max: number }) {
+  const ratio = Math.min(1, count / max);
+  const radius = 9;
+  const circumference = 2 * Math.PI * radius;
+  const dashOffset = circumference * (1 - ratio);
+  const isOver = count > max;
+  const isNear = !isOver && count >= max - 40;
+  const stroke = isOver ? 'var(--danger)' : isNear ? 'var(--warning)' : 'var(--accent)';
+
+  return (
+    <span className="char-progress-wrap">
+      <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
+        <circle
+          cx="12"
+          cy="12"
+          r={radius}
+          fill="none"
+          stroke="var(--border)"
+          strokeWidth="2.5"
+        />
+        <circle
+          cx="12"
+          cy="12"
+          r={radius}
+          fill="none"
+          stroke={stroke}
+          strokeWidth="2.5"
+          strokeDasharray={circumference}
+          strokeDashoffset={dashOffset}
+          strokeLinecap="round"
+          transform="rotate(-90 12 12)"
+          style={{ transition: 'stroke-dashoffset 150ms ease, stroke 150ms ease' }}
+        />
+      </svg>
+      <span className={isOver ? 'text-danger' : 'text-muted'} style={{ fontWeight: isOver ? 700 : 500 }}>
+        <strong>{count}</strong> / {max}
+        {isOver ? ` (vượt ${count - max})` : ''}
+      </span>
+    </span>
+  );
 }
 
 export function PreviewEditor({
@@ -21,10 +76,27 @@ export function PreviewEditor({
   rawContent,
   onChange,
   onSave,
+  onSaveStatusChange,
   disabled = false,
 }: PreviewEditorProps) {
   const { saveState, saveError, schedule, flush } = useDraftSave(onSave, 650);
+  const [mode, setMode] = useState<'edit' | 'compare'>('edit');
   const [copiedText, setCopiedText] = useState(false);
+
+  useEffect(() => {
+    onSaveStatusChange?.({ status: saveState, error: saveError, retry: flush });
+  }, [saveState, saveError, flush, onSaveStatusChange]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+        event.preventDefault();
+        flush();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [flush]);
 
   const edit = (next: string) => {
     onChange(next);
@@ -38,37 +110,61 @@ export function PreviewEditor({
       setCopiedText(true);
       window.setTimeout(() => setCopiedText(false), 1800);
     } catch {
-      // Ignore clipboard write errors
+      // Ignore clipboard error
     }
   };
 
   const charCount = countPostCharacters(value);
   const isOverLimit = charCount > X_MAX_CHAR_COUNT;
-  const isNearLimit = !isOverLimit && charCount >= 240;
-  const remaining = X_MAX_CHAR_COUNT - charCount;
-  const progressPct = Math.min(100, Math.round((charCount / X_MAX_CHAR_COUNT) * 100));
 
   return (
-    <section className="card compose-card">
-      <div className="section-header">
+    <section className="card">
+      <div className="section-header" style={{ marginBottom: 10 }}>
         <div>
           <h2 className="section-title">Nội dung đăng lên X</h2>
           <p className="section-subtitle">
-            Chỉnh sửa hoặc dán nội dung trực tiếp. Dữ liệu gốc từ Mezon luôn được giữ nguyên.
+            Soạn thảo trực tiếp; bản gốc tiếng Việt từ Mezon luôn được giữ nguyên.
           </p>
         </div>
+      </div>
 
-        <div className="editor-actions">
+      <div className="editor-toolbar">
+        <div className="status-tabs" role="tablist" aria-label="Chế độ soạn thảo">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'edit'}
+            className={`tab-btn${mode === 'edit' ? ' active' : ''}`}
+            onClick={() => setMode('edit')}
+          >
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+              <Edit3 size={13} /> Soạn thảo
+            </span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'compare'}
+            className={`tab-btn${mode === 'compare' ? ' active' : ''}`}
+            onClick={() => setMode('compare')}
+          >
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+              <Columns2 size={13} /> So sánh bản gốc
+            </span>
+          </button>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
           <button
             type="button"
             className="btn btn-sm"
             onClick={() => void handleCopyText()}
             disabled={!value.trim()}
-            title="Sao chép toàn bộ nội dung văn bản"
           >
-            {copiedText ? <Check size={14} className="text-success" /> : <Copy size={14} />}
-            {copiedText ? 'Đã copy' : 'Copy text'}
+            {copiedText ? <Check size={13} className="text-success" /> : <Copy size={13} />}
+            {copiedText ? 'Đã sao chép' : 'Sao chép'}
           </button>
+
           <button
             type="button"
             className="btn btn-sm"
@@ -76,73 +172,80 @@ export function PreviewEditor({
             disabled={disabled || value === rawContent}
             title="Khôi phục nội dung gốc từ Mezon"
           >
-            <RotateCcw size={14} />
-            Khôi phục bản gốc
+            <RotateCcw size={13} />
+            Khôi phục gốc
           </button>
+
           <button
             type="button"
             className="btn btn-sm btn-primary"
             onClick={flush}
             disabled={disabled || (saveState !== 'dirty' && saveState !== 'error')}
+            title="Lưu thay đổi (Ctrl+S)"
           >
-            {saveState === 'saving' ? (
-              <Loader2 size={14} className="spin" />
-            ) : (
-              <Save size={14} />
-            )}
+            {saveState === 'saving' ? <Loader2 size={13} className="spin" /> : <Save size={13} />}
             Lưu
           </button>
         </div>
       </div>
 
-      <textarea
-        className={`textarea editor-textarea ${isOverLimit ? 'textarea-error' : ''}`}
-        rows={8}
-        value={value}
-        onChange={(e) => edit(e.target.value)}
-        placeholder="Nhập hoặc dán nội dung sẽ đăng lên X..."
-        disabled={disabled}
-        aria-label="Nội dung bài đăng X"
-      />
+      {mode === 'edit' ? (
+        <textarea
+          className={`textarea editor-textarea${isOverLimit ? ' textarea-error' : ''}`}
+          rows={8}
+          value={value}
+          onChange={(e) => edit(e.target.value)}
+          placeholder="Nhập hoặc dán nội dung sẽ đăng lên X..."
+          disabled={disabled}
+          aria-label="Nội dung bài đăng X"
+        />
+      ) : (
+        <div className="compare-grid">
+          <div>
+            <div className="compare-label">Nội dung gốc (Mezon)</div>
+            <div className="compare-pane">{rawContent || '(Trống)'}</div>
+          </div>
+          <div>
+            <div className="compare-label">Nội dung đã chỉnh sửa (X)</div>
+            <div className="compare-pane" style={{ background: 'var(--surface)' }}>
+              {value || '(Trống)'}
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className="editor-footer">
-        <div className="save-status">
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
           {saveState === 'saving' && (
-            <span className="text-muted">
-              <Loader2 size={13} className="spin" /> Đang tự động lưu...
+            <span className="text-muted" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+              <Loader2 size={13} className="spin" /> Đang lưu...
             </span>
           )}
           {saveState === 'saved' && (
-            <span className="text-success">
-              <Check size={13} /> Đã lưu thay đổi
+            <span className="text-success" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+              <Check size={13} /> Đã lưu tự động
             </span>
           )}
-          {saveState === 'dirty' && <span className="text-muted">Chưa lưu...</span>}
+          {saveState === 'dirty' && <span className="text-muted">Có thay đổi chưa lưu · Ctrl+S</span>}
           {saveState === 'error' && (
-            <span className="text-danger">{saveError ?? 'Lỗi khi lưu nội dung'}</span>
+            <span className="text-danger" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              {saveError || 'Lưu thất bại'}
+              <button type="button" className="link-btn" onClick={flush}>
+                Thử lại
+              </button>
+            </span>
           )}
         </div>
 
-        <div className="char-meter">
-          <div className="char-bar-track" aria-hidden="true">
-            <div
-              className={`char-bar-fill${isOverLimit ? ' over' : isNearLimit ? ' near' : ''}`}
-              style={{ width: `${progressPct}%` }}
-            />
-          </div>
-          <div className={`char-counter ${isOverLimit ? 'char-counter-over' : ''}`}>
-            <strong>{charCount}</strong> / {X_MAX_CHAR_COUNT} ký tự
-            {isOverLimit && <span> (vượt {Math.abs(remaining)})</span>}
-          </div>
-        </div>
+        <CharacterProgress count={charCount} max={X_MAX_CHAR_COUNT} />
       </div>
 
       {isOverLimit && (
         <div className="alert alert-warning" role="alert">
-          <AlertTriangle size={16} />
+          <AlertTriangle size={15} />
           <span>
-            Nội dung đang vượt quá giới hạn {X_MAX_CHAR_COUNT} ký tự của X ({charCount}/
-            {X_MAX_CHAR_COUNT}). Hãy rút gọn trước khi đăng nếu không dùng X Premium.
+            Nội dung vượt quá giới hạn {X_MAX_CHAR_COUNT} ký tự của X tiêu chuẩn ({charCount}/
+            {X_MAX_CHAR_COUNT}). Hãy rút gọn trước khi đăng nếu tài khoản không dùng X Premium.
           </span>
         </div>
       )}

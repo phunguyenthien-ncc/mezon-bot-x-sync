@@ -1,13 +1,20 @@
 import type {
+  BulkAssignFixedAlarmsPayload,
+  BulkCreateFixedAlarmsPayload,
   BulkDeleteQueuePayload,
   BulkDeleteQueueResponse,
+  CreateFixedAlarmPayload,
+  FixedAlarm,
   HealthResponse,
   ListPostsParams,
+  MezonContact,
   Post,
   PostAlarm,
   PostsListResponse,
+  UpdateFixedAlarmPayload,
   UpdatePostPayload,
   UpsertAlarmPayload,
+  UpsertContactPayload,
 } from '../types/post';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '');
@@ -97,6 +104,9 @@ export const apiClient = {
     if (params.search?.trim()) {
       query.set('search', params.search.trim());
     }
+    if (params.sort) {
+      query.set('sort', params.sort);
+    }
     const qs = query.toString();
     return requestJson<PostsListResponse>(`/api/posts${qs ? `?${qs}` : ''}`);
   },
@@ -121,6 +131,71 @@ export const apiClient = {
     return requestJson<BulkDeleteQueueResponse>('/api/posts/bulk-delete', {
       method: 'POST',
       body: JSON.stringify(payload),
+    });
+  },
+
+  listContacts(): Promise<MezonContact[]> {
+    return requestJson<MezonContact[]>('/api/contacts');
+  },
+
+  upsertContact(payload: UpsertContactPayload): Promise<MezonContact> {
+    return requestJson<MezonContact>('/api/contacts', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  deleteContact(id: string): Promise<{ deleted: boolean }> {
+    return requestJson<{ deleted: boolean }>(`/api/contacts/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  listFixedAlarms(): Promise<FixedAlarm[]> {
+    return requestJson<FixedAlarm[]>('/api/fixed-alarms');
+  },
+
+  createFixedAlarm(payload: CreateFixedAlarmPayload): Promise<FixedAlarm> {
+    return requestJson<FixedAlarm>('/api/fixed-alarms', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  updateFixedAlarm(id: string, payload: UpdateFixedAlarmPayload): Promise<FixedAlarm> {
+    return requestJson<FixedAlarm>(`/api/fixed-alarms/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  deleteFixedAlarm(id: string): Promise<{ deleted: boolean }> {
+    return requestJson<{ deleted: boolean }>(`/api/fixed-alarms/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  bulkCreateFixedAlarms(
+    payload: BulkCreateFixedAlarmsPayload,
+  ): Promise<{ created: FixedAlarm[]; createdCount: number }> {
+    return requestJson<{ created: FixedAlarm[]; createdCount: number }>('/api/fixed-alarms/bulk', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  bulkAssignFixedAlarms(
+    payload: BulkAssignFixedAlarmsPayload,
+  ): Promise<{ updatedCount: number }> {
+    return requestJson<{ updatedCount: number }>('/api/fixed-alarms/bulk-assign', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  testFixedAlarmDm(id: string): Promise<{ sent: boolean }> {
+    return requestJson<{ sent: boolean }>(`/api/fixed-alarms/${encodeURIComponent(id)}/test-dm`, {
+      method: 'POST',
     });
   },
 };

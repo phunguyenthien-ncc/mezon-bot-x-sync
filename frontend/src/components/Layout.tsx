@@ -1,73 +1,69 @@
-import { ArrowLeft, Moon, Send, Sun } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { Link, Outlet, useLocation } from 'react-router-dom';
+import { Outlet } from 'react-router-dom';
+import { WorkspaceProvider } from '../context/WorkspaceContext';
+import { AppSidebar } from './shell/AppSidebar';
+import { AppTopbar } from './shell/AppTopbar';
+import { CommandPalette } from './ui/CommandPalette';
 
-type ThemeMode = 'light' | 'dark';
+const SIDEBAR_KEY = 'mezon-x-sync-sidebar-collapsed';
 
-const THEME_STORAGE_KEY = 'mezon-x-sync-theme';
+function WorkspaceLayoutInner() {
+  const [collapsed, setCollapsed] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return window.localStorage.getItem(SIDEBAR_KEY) === 'true';
+  });
+  const [mobileOpen, setMobileOpen] = useState(false);
 
-function getInitialTheme(): ThemeMode {
-  if (typeof window === 'undefined') return 'light';
-  const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
-  if (saved === 'dark' || saved === 'light') return saved;
-  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  const toggleCollapse = () => {
+    setCollapsed((prev) => {
+      const next = !prev;
+      window.localStorage.setItem(SIDEBAR_KEY, String(next));
+      return next;
+    });
+  };
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMobileOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mobileOpen]);
+
+  return (
+    <div className="workspace-shell">
+      <AppSidebar
+        collapsed={collapsed}
+        mobileOpen={mobileOpen}
+        onToggleCollapse={toggleCollapse}
+        onCloseMobile={() => setMobileOpen(false)}
+      />
+
+      {mobileOpen && (
+        <div
+          className="drawer-backdrop"
+          aria-hidden="true"
+          onClick={() => setMobileOpen(false)}
+        />
+      )}
+
+      <div className="workspace-main">
+        <AppTopbar onOpenMobileMenu={() => setMobileOpen(true)} />
+        <main className="workspace-content">
+          <Outlet />
+        </main>
+      </div>
+
+      <CommandPalette />
+    </div>
+  );
 }
 
 export function Layout() {
-  const location = useLocation();
-  const isDetailPage = location.pathname.startsWith('/posts/');
-  const [theme, setTheme] = useState<ThemeMode>(getInitialTheme);
-
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    window.localStorage.setItem(THEME_STORAGE_KEY, theme);
-  }, [theme]);
-
-  const toggleTheme = () => {
-    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
-  };
-
   return (
-    <div className="app-shell">
-      <header className="topbar">
-        <div className="topbar-inner">
-          <Link to="/" className="brand">
-            <span className="brand-mark" aria-hidden="true">
-              <Send size={17} />
-            </span>
-            <span>Mezon → X Sync</span>
-            <span className="brand-sub">Studio</span>
-          </Link>
-
-          <nav className="topbar-nav">
-            {isDetailPage ? (
-              <Link to="/" className="btn btn-sm">
-                <ArrowLeft size={14} />
-                Danh sách bài viết
-              </Link>
-            ) : (
-              <span className="topbar-hint">
-                <span className="status-dot-live" aria-hidden="true" />
-                Mezon Listener Active
-              </span>
-            )}
-
-            <button
-              type="button"
-              className="theme-toggle"
-              onClick={toggleTheme}
-              title={theme === 'dark' ? 'Chuyển sang giao diện Sáng' : 'Chuyển sang giao diện Tối'}
-              aria-label={theme === 'dark' ? 'Bật giao diện Sáng' : 'Bật giao diện Tối'}
-            >
-              {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
-            </button>
-          </nav>
-        </div>
-      </header>
-
-      <main className="container">
-        <Outlet />
-      </main>
-    </div>
+    <WorkspaceProvider>
+      <WorkspaceLayoutInner />
+    </WorkspaceProvider>
   );
 }
