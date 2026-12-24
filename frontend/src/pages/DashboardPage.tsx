@@ -12,7 +12,6 @@ import {
   Link2,
   RefreshCw,
   Search,
-  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
@@ -40,27 +39,13 @@ const STATUS_TABS: Array<{ value: StatusFilter; label: string }> = [
   { value: 'ignored', label: STATUS_LABELS.ignored },
 ];
 
-const AVATAR_PALETTES = [
-  { bg: '#e0e7ff', fg: '#3730a3' },
-  { bg: '#ccfbf1', fg: '#115e59' },
-  { bg: '#fef3c7', fg: '#92400e' },
-  { bg: '#fce7f3', fg: '#9d174d' },
-  { bg: '#dcfce7', fg: '#166534' },
-  { bg: '#e0f2fe', fg: '#075985' },
-];
-
-function getAvatarStyle(name: string) {
-  let hash = 0;
-  for (let i = 0; i < name.length; i += 1) {
-    hash = (hash * 31 + name.charCodeAt(i)) >>> 0;
-  }
-  const palette = AVATAR_PALETTES[hash % AVATAR_PALETTES.length];
+function getInitials(name: string): string {
   const parts = name.trim().split(/\s+/);
   const initials =
     parts.length >= 2
       ? `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase()
       : name.slice(0, 2).toUpperCase();
-  return { palette, initials: initials || '?' };
+  return initials || '?';
 }
 
 const PAGE_LIMIT = 15;
@@ -233,47 +218,19 @@ export function DashboardPage() {
 
   return (
     <div>
-      <section className="studio-hero">
-        <div className="studio-hero-inner">
-          <div className="studio-hero-top">
-            <div>
-              <div className="studio-hero-badge">
-                <Sparkles size={13} />
-                Mezon → X Publishing Studio
-              </div>
-              <h1 className="studio-hero-title">Quản lý & đồng bộ bài đăng lên X</h1>
-              <p className="studio-hero-subtitle">
-                Mới nhất hiển thị trên cùng · Đang hiển thị <strong>{total}</strong> bài phù hợp từ
-                các channel Mezon được kết nối.
-              </p>
-            </div>
-
-            <button
-              type="button"
-              className="btn btn-glass"
-              onClick={handleRefresh}
-              disabled={loading}
-            >
-              <RefreshCw size={15} className={loading ? 'spin' : undefined} />
-              Làm mới
-            </button>
-          </div>
-
-          <div className="workflow-strip" aria-label="Quy trình đăng bài">
-            <span className="workflow-step">
-              <span className="workflow-num">1</span> Thu thập từ Mezon
-            </span>
-            <span>→</span>
-            <span className="workflow-step">
-              <span className="workflow-num">2</span> Biên tập & Copy ảnh PNG
-            </span>
-            <span>→</span>
-            <span className="workflow-step">
-              <span className="workflow-num">3</span> Hẹn báo thức hoặc Đăng X Web Intent
-            </span>
-          </div>
+      <div className="page-hero">
+        <div>
+          <h1 className="page-title">Bài viết từ Mezon</h1>
+          <p className="page-subtitle">
+            Sắp xếp mới nhất trên cùng · Hiển thị <strong>{total}</strong> bài phù hợp
+          </p>
         </div>
-      </section>
+
+        <button type="button" className="btn" onClick={handleRefresh} disabled={loading}>
+          <RefreshCw size={14} className={loading ? 'spin' : undefined} />
+          Làm mới
+        </button>
+      </div>
 
       <div className="stats-strip" aria-label="Thống kê nhanh">
         <button
@@ -288,8 +245,8 @@ export function DashboardPage() {
             <span className="stat-label">Tổng bài viết</span>
             <span className="stat-value">{statusCounts.all}</span>
           </div>
-          <span className="stat-icon" style={{ background: '#eef2ff', color: '#4f46e5' }}>
-            <Layers size={17} />
+          <span className="stat-icon">
+            <Layers size={16} />
           </span>
         </button>
 
@@ -302,8 +259,8 @@ export function DashboardPage() {
             <span className="stat-label">Chờ đăng</span>
             <span className="stat-value">{statusCounts.pending}</span>
           </div>
-          <span className="stat-icon" style={{ background: '#fef3c7', color: '#d97706' }}>
-            <Clock size={17} />
+          <span className="stat-icon">
+            <Clock size={16} />
           </span>
         </button>
 
@@ -316,8 +273,8 @@ export function DashboardPage() {
             <span className="stat-label">Đã hẹn giờ</span>
             <span className="stat-value">{statusCounts.scheduled}</span>
           </div>
-          <span className="stat-icon" style={{ background: '#e0e7ff', color: '#4f46e5' }}>
-            <AlarmClock size={17} />
+          <span className="stat-icon">
+            <AlarmClock size={16} />
           </span>
         </button>
 
@@ -330,8 +287,8 @@ export function DashboardPage() {
             <span className="stat-label">Đã đăng lên X</span>
             <span className="stat-value">{statusCounts.posted}</span>
           </div>
-          <span className="stat-icon" style={{ background: '#dcfce7', color: '#16a34a' }}>
-            <CheckCircle2 size={17} />
+          <span className="stat-icon">
+            <CheckCircle2 size={16} />
           </span>
         </button>
       </div>
@@ -367,11 +324,12 @@ export function DashboardPage() {
         <div className="search-wrap">
           <Search size={16} className="search-icon" />
           <input
-            type="search"
+            type="text"
             className="input search-input"
             placeholder="Tìm theo nội dung hoặc tên người đăng..."
             value={searchInput}
             onChange={(event) => setSearchInput(event.target.value)}
+            aria-label="Tìm kiếm bài viết"
           />
           {searchInput && (
             <button
@@ -510,7 +468,7 @@ export function DashboardPage() {
             const hasActiveAlarm = Boolean(post.alarm?.isEnabled);
             const queued = isQueuedPost(post);
             const isSelected = selectedSet.has(post.id);
-            const avatar = getAvatarStyle(post.authorName || 'User');
+            const initials = getInitials(post.authorName || 'User');
 
             return (
               <article
@@ -545,12 +503,8 @@ export function DashboardPage() {
                         }}
                       />
                     )}
-                    <span
-                      className="author-avatar"
-                      style={{ background: avatar.palette.bg, color: avatar.palette.fg }}
-                      aria-hidden="true"
-                    >
-                      {avatar.initials}
+                    <span className="author-avatar" aria-hidden="true">
+                      {initials}
                     </span>
                     <strong style={{ fontSize: 14.5 }}>{post.authorName}</strong>
                     <span className={`badge badge-${post.status}`}>
