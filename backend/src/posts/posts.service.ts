@@ -50,6 +50,27 @@ export class PostsService {
 
   constructor(private readonly prisma: PrismaService) {}
 
+  async syncAuthorAvatar(authorMezonId: string, avatarUrl: string): Promise<void> {
+    const trimmedId = authorMezonId.trim();
+    const trimmedUrl = avatarUrl.trim();
+    if (!trimmedId || !trimmedUrl) return;
+
+    await Promise.all([
+      this.prisma.mezonContact
+        .updateMany({
+          where: { mezonUserId: trimmedId },
+          data: { avatarUrl: trimmedUrl },
+        })
+        .catch(() => undefined),
+      this.prisma.post
+        .updateMany({
+          where: { authorMezonId: trimmedId, authorAvatarUrl: null },
+          data: { authorAvatarUrl: trimmedUrl },
+        })
+        .catch(() => undefined),
+    ]);
+  }
+
   async ingestFromMezon(input: IngestMezonMessageInput): Promise<{ post: Post; created: boolean }> {
     const existingById = await this.prisma.post.findUnique({
       where: { mezonMessageId: input.mezonMessageId },
@@ -78,6 +99,7 @@ export class PostsService {
           mezonChannelId: input.mezonChannelId,
           authorMezonId: input.authorMezonId,
           authorName: input.authorName,
+          authorAvatarUrl: input.authorAvatarUrl ?? null,
           rawContent: input.rawContent,
           finalContent: input.rawContent,
           contentHash,

@@ -9,6 +9,7 @@ export interface IngestMezonMessageInput {
   mezonChannelId: string;
   authorMezonId: string;
   authorName: string;
+  authorAvatarUrl?: string | null;
   rawContent: string;
   attachments: PostAttachment[];
 }

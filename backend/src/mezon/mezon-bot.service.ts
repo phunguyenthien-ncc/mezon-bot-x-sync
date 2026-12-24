@@ -82,6 +82,7 @@ const REPLY_RETRY_DELAY_MS = 300;
 const MAX_PARENT_CHAIN_DEPTH = 3;
 const CDN_SIG_FALLBACK_TTL_MS = 30 * 60_000;
 const CDN_SIG_SAFETY_MARGIN_MS = 5 * 60_000;
+const USER_AVATAR_CACHE_TTL_MS = 24 * 60 * 60_000;
 
 @Injectable()
 export class MezonBotService implements OnApplicationBootstrap, OnModuleDestroy {
@@ -90,6 +91,7 @@ export class MezonBotService implements OnApplicationBootstrap, OnModuleDestroy 
   private readonly pendingEvents = new Map<string, PendingCoalescedEvent>();
   private readonly processedMessages = new Map<string, number>();
   private readonly cdnSignatureCache = new Map<string, CachedCdnSignature>();
+  private readonly userAvatarCache = new Map<string, { url: string | null; expiresAt: number }>();
   private client: MezonClient | null = null;
   private isConnected = false;
   private settleWindowMs = MESSAGE_SETTLE_MS;
@@ -134,6 +136,7 @@ export class MezonBotService implements OnApplicationBootstrap, OnModuleDestroy 
     this.cdnSignatureCache.clear();
 
     client.onChannelMessage((event) => {
+      this.captureAvatarFromEvent(event);
       this.enqueueChannelMessage(event);
     });
 
@@ -295,6 +298,7 @@ export class MezonBotService implements OnApplicationBootstrap, OnModuleDestroy 
         mezonChannelId: event.channel_id,
         authorMezonId: event.sender_id,
         authorName,
+        authorAvatarUrl: this.extractAvatarFromEvent(event),
         rawContent,
         attachments,
       });
@@ -515,6 +519,7 @@ export class MezonBotService implements OnApplicationBootstrap, OnModuleDestroy 
         mezonChannelId: targetChannelId,
         authorMezonId,
         authorName,
+        authorAvatarUrl: await this.getUserAvatarUrl(authorMezonId),
         rawContent,
         attachments,
       });
@@ -955,6 +960,77 @@ export class MezonBotService implements OnApplicationBootstrap, OnModuleDestroy 
       );
       return false;
     }
+  }
+
+  private extractAvatarFromEvent(event: ChannelMessage): string | null {
+    const raw = event as unknown as {
+      clan_avatar?: unknown;
+      avatar?: unknown;
+      avartar?: unknown;
+    };
+    const candidates = [raw.clan_avatar, raw.avatar, raw.avartar];
+    return (
+      candidates.find(
+        (val): val is string =>
+          typeof val === 'string' && /^https?:\/\//i.test(val.trim()),
+      )?.trim() ?? null
+    );
+  }
+
+  private captureAvatarFromEvent(event: ChannelMessage): void {
+    const senderId = event.sender_id?.trim();
+    if (!senderId) return;
+    const resolved = this.extractAvatarFromEvent(event);
+    if (resolved) {
+      const prev = this.userAvatarCache.get(senderId);
+      this.userAvatarCache.set(senderId, {
+        url: resolved,
+        expiresAt: Date.now() + USER_AVATAR_CACHE_TTL_MS,
+      });
+      if (!prev || prev.url !== resolved) {
+        void this.postsService.syncAuthorAvatar(senderId, resolved);
+      }
+    }
+  }
+
+  async getUserAvatarUrl(mezonUserId: string): Promise<string | null> {
+    const trimmedId = mezonUserId?.trim();
+    if (!trimmedId) return null;
+
+    const now = Date.now();
+    const cached = this.userAvatarCache.get(trimmedId);
+    if (cached && cached.expiresAt > now) {
+      return cached.url;
+    }
+
+    if (!this.client || !this.isConnected) {
+      return null;
+    }
+
+    const user = this.client.users.get(trimmedId);
+    const raw = user as unknown as
+      | {
+          clan_avatar?: unknown;
+          avartar?: unknown;
+          avatar?: unknown;
+          avatar_url?: unknown;
+        }
+      | undefined;
+
+    const candidates = [raw?.clan_avatar, raw?.avartar, raw?.avatar, raw?.avatar_url];
+    const resolved =
+      candidates.find(
+        (val): val is string =>
+          typeof val === 'string' && /^https?:\/\//i.test(val.trim()),
+      )?.trim() ?? null;
+
+    if (resolved) {
+      this.userAvatarCache.set(trimmedId, {
+        url: resolved,
+        expiresAt: now + USER_AVATAR_CACHE_TTL_MS,
+      });
+    }
+    return resolved;
   }
 
   async sendFixedAlarmDm(payload: FixedAlarmDmPayload): Promise<boolean> {

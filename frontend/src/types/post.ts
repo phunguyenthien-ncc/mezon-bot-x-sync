@@ -31,6 +31,7 @@ export interface Post {
   mezonChannelId: string;
   authorMezonId: string;
   authorName: string;
+  authorAvatarUrl?: string | null;
   rawContent: string;
   finalContent: string;
   contentHash: string;
@@ -113,10 +114,22 @@ export interface BulkDeleteQueueResponse {
   deletedCount: number;
 }
 
+export interface SummarizePostPayload {
+  content?: string;
+  previous_summary?: string;
+  feedback?: string;
+}
+
+export interface SummarizePostResponse {
+  summary: string;
+  model: string;
+}
+
 export interface MezonContact {
   id: string;
   username: string;
   mezonUserId: string;
+  avatarUrl?: string | null;
   createdAt: string;
 }
 
