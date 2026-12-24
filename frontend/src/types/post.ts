@@ -82,3 +82,15 @@ export interface HealthResponse {
   status: string;
   timestamp: string;
 }
+
+export type QueuePostStatus = Extract<PostStatus, 'pending' | 'scheduled'>;
+
+export interface BulkDeleteQueuePayload {
+  ids?: string[];
+  all?: boolean;
+  status?: QueuePostStatus;
+}
+
+export interface BulkDeleteQueueResponse {
+  deletedCount: number;
+}
