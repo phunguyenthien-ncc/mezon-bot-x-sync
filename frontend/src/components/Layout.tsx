@@ -1,40 +1,69 @@
-import { AlarmClock, Send } from 'lucide-react';
-import { Link, Outlet, useLocation } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Outlet } from 'react-router-dom';
+import { WorkspaceProvider } from '../context/WorkspaceContext';
+import { AppSidebar } from './shell/AppSidebar';
+import { AppTopbar } from './shell/AppTopbar';
+import { CommandPalette } from './ui/CommandPalette';
 
-export function Layout() {
-  const location = useLocation();
-  const isSubPage = location.pathname !== '/';
-  const isSettingsPage = location.pathname.startsWith('/schedule-settings');
+const SIDEBAR_KEY = 'mezon-x-sync-sidebar-collapsed';
+
+function WorkspaceLayoutInner() {
+  const [collapsed, setCollapsed] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return window.localStorage.getItem(SIDEBAR_KEY) === 'true';
+  });
+  const [mobileOpen, setMobileOpen] = useState(false);
+
+  const toggleCollapse = () => {
+    setCollapsed((prev) => {
+      const next = !prev;
+      window.localStorage.setItem(SIDEBAR_KEY, String(next));
+      return next;
+    });
+  };
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMobileOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mobileOpen]);
 
   return (
-    <div>
-      <header className="topbar">
-        <div className="topbar-inner">
-          <Link to="/" className="brand">
-            <Send size={20} />
-            <span>Mezon → X Sync</span>
-          </Link>
+    <div className="workspace-shell">
+      <AppSidebar
+        collapsed={collapsed}
+        mobileOpen={mobileOpen}
+        onToggleCollapse={toggleCollapse}
+        onCloseMobile={() => setMobileOpen(false)}
+      />
 
-          <nav style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <Link
-              to="/schedule-settings"
-              className={`btn ${isSettingsPage ? 'btn-primary' : 'btn-accent'}`}
-            >
-              <AlarmClock size={16} />
-              Nhân sự & Lịch nhắc
-            </Link>
-            {isSubPage && (
-              <Link to="/" className="btn">
-                ← Danh sách bài viết
-              </Link>
-            )}
-          </nav>
-        </div>
-      </header>
+      {mobileOpen && (
+        <div
+          className="drawer-backdrop"
+          aria-hidden="true"
+          onClick={() => setMobileOpen(false)}
+        />
+      )}
 
-      <main className="container">
-        <Outlet />
-      </main>
+      <div className="workspace-main">
+        <AppTopbar onOpenMobileMenu={() => setMobileOpen(true)} />
+        <main className="workspace-content">
+          <Outlet />
+        </main>
+      </div>
+
+      <CommandPalette />
     </div>
+  );
+}
+
+export function Layout() {
+  return (
+    <WorkspaceProvider>
+      <WorkspaceLayoutInner />
+    </WorkspaceProvider>
   );
 }

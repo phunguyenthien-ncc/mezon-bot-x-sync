@@ -1,4 +1,4 @@
-import { Check, ExternalLink, Link2, Loader2 } from 'lucide-react';
+import { Check, ExternalLink, Link2, Loader2, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 interface UrlAttachmentBoxProps {
@@ -33,17 +33,13 @@ export function UrlAttachmentBox({
 
   useEffect(() => {
     return () => {
-      if (debounceRef.current !== null) {
-        window.clearTimeout(debounceRef.current);
-      }
+      if (debounceRef.current !== null) window.clearTimeout(debounceRef.current);
     };
   }, []);
 
   const persist = async (nextInclude: boolean, nextUrl: string) => {
     const trimmed = nextUrl.trim();
-    if (trimmed && !isValidHttpUrl(trimmed)) {
-      return;
-    }
+    if (trimmed && !isValidHttpUrl(trimmed)) return;
 
     const seq = ++saveSeqRef.current;
     try {
@@ -53,9 +49,7 @@ export function UrlAttachmentBox({
         include_url: nextInclude,
         custom_url: trimmed ? trimmed : null,
       });
-      if (seq === saveSeqRef.current) {
-        setSaveState('saved');
-      }
+      if (seq === saveSeqRef.current) setSaveState('saved');
     } catch (err) {
       if (seq === saveSeqRef.current) {
         setSaveState('error');
@@ -76,9 +70,7 @@ export function UrlAttachmentBox({
 
   const handleUrlChange = (nextUrl: string) => {
     onChange({ includeUrl, customUrl: nextUrl });
-    if (debounceRef.current !== null) {
-      window.clearTimeout(debounceRef.current);
-    }
+    if (debounceRef.current !== null) window.clearTimeout(debounceRef.current);
     if (nextUrl.trim() && !isValidHttpUrl(nextUrl)) {
       setSaveState('idle');
       return;
@@ -88,32 +80,60 @@ export function UrlAttachmentBox({
     }, 550);
   };
 
+  const handleClear = () => {
+    onChange({ includeUrl, customUrl: '' });
+    if (debounceRef.current !== null) {
+      window.clearTimeout(debounceRef.current);
+      debounceRef.current = null;
+    }
+    void persist(includeUrl, '');
+  };
+
   const trimmedUrl = customUrl.trim();
   const urlValid = isValidHttpUrl(trimmedUrl);
+  let hostname = '';
+  if (trimmedUrl && urlValid) {
+    try {
+      hostname = new URL(trimmedUrl).host;
+    } catch {
+      hostname = '';
+    }
+  }
 
   return (
     <section className="card">
-      <div className="url-box-header">
-        <label className="checkbox-label">
+      <div className="section-header" style={{ marginBottom: includeUrl ? 10 : 0 }}>
+        <label
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 9,
+            fontWeight: 600,
+            fontSize: 14,
+            cursor: 'pointer',
+            userSelect: 'none',
+          }}
+        >
           <input
             type="checkbox"
             checked={includeUrl}
             onChange={(e) => handleToggle(e.target.checked)}
             disabled={disabled}
+            style={{ width: 16, height: 16, accentColor: 'var(--accent)', cursor: 'pointer' }}
           />
-          <Link2 size={16} />
+          <Link2 size={15} />
           <span>Thêm URL vào bài đăng</span>
         </label>
 
-        <div className="save-status">
+        <div style={{ fontSize: 12 }}>
           {saveState === 'saving' && (
-            <span className="text-muted">
-              <Loader2 size={13} className="spin" /> Đang lưu...
+            <span className="text-muted" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+              <Loader2 size={12} className="spin" /> Đang lưu...
             </span>
           )}
           {saveState === 'saved' && (
-            <span className="text-success">
-              <Check size={13} /> Đã lưu
+            <span className="text-success" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+              <Check size={12} /> Đã lưu
             </span>
           )}
           {saveState === 'error' && <span className="text-danger">{errorMsg}</span>}
@@ -121,38 +141,66 @@ export function UrlAttachmentBox({
       </div>
 
       {includeUrl && (
-        <div className="url-input-wrap">
-          <div className="inline-form" style={{ marginTop: 10 }}>
-            <input
-              type="url"
-              className={`input ${!urlValid ? 'textarea-error' : ''}`}
-              value={customUrl}
-              onChange={(e) => handleUrlChange(e.target.value)}
-              placeholder="Dán link bài viết hoặc OG share page (https://...)"
-              disabled={disabled}
-              aria-label="URL đính kèm bài đăng"
-            />
+        <div>
+          <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+            <div style={{ position: 'relative', flex: 1 }}>
+              <input
+                type="url"
+                className={`input${!urlValid ? ' input-error' : ''}`}
+                style={{ paddingRight: trimmedUrl ? 34 : 12 }}
+                value={customUrl}
+                onChange={(e) => handleUrlChange(e.target.value)}
+                placeholder="Dán đường dẫn bài viết (https://...)"
+                disabled={disabled}
+                aria-label="URL đính kèm bài đăng"
+              />
+              {trimmedUrl && !disabled && (
+                <button
+                  type="button"
+                  className="search-clear"
+                  onClick={handleClear}
+                  aria-label="Xóa URL"
+                  title="Xóa URL"
+                >
+                  <X size={13} />
+                </button>
+              )}
+            </div>
+
             {trimmedUrl && urlValid && (
               <a
                 href={trimmedUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="btn"
-                title="Mở thử URL"
+                className="btn btn-sm btn-icon"
+                title="Mở liên kết ở tab mới"
+                aria-label="Mở liên kết ở tab mới"
               >
-                <ExternalLink size={15} />
+                <ExternalLink size={14} />
               </a>
             )}
           </div>
-          {!urlValid && (
-            <p className="field-hint text-danger">
-              URL phải bắt đầu bằng <code>http://</code> hoặc <code>https://</code> (chưa tự động
-              lưu khi URL chưa hợp lệ).
+
+          {!urlValid ? (
+            <p className="text-danger" style={{ margin: '6px 0 0', fontSize: 12 }}>
+              URL phải bắt đầu bằng <code>http://</code> hoặc <code>https://</code>.
             </p>
-          )}
-          {urlValid && (
-            <p className="field-hint text-muted">
-              URL này sẽ tự động gắn vào tham số <code>url=</code> khi mở X Web Intent.
+          ) : trimmedUrl && hostname ? (
+            <div className="url-preview-row">
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontWeight: 600, color: 'var(--text)' }}>{hostname}</div>
+                <div
+                  className="text-muted"
+                  style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                >
+                  {trimmedUrl}
+                </div>
+              </div>
+              <span className="badge badge-scheduled">url=</span>
+            </div>
+          ) : (
+            <p className="text-muted" style={{ margin: '6px 0 0', fontSize: 12 }}>
+              Liên kết hợp lệ sẽ tự động gắn vào tham số <code>url=</code> của X Web Intent.
             </p>
           )}
         </div>
