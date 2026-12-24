@@ -1,4 +1,6 @@
 import type {
+  BulkDeleteQueuePayload,
+  BulkDeleteQueueResponse,
   HealthResponse,
   ListPostsParams,
   Post,
@@ -98,6 +100,13 @@ export const apiClient = {
   upsertAlarm(id: string, payload: UpsertAlarmPayload): Promise<PostAlarm> {
     return requestJson<PostAlarm>(`/api/posts/${encodeURIComponent(id)}/alarm`, {
       method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  bulkDeleteQueuePosts(payload: BulkDeleteQueuePayload): Promise<BulkDeleteQueueResponse> {
+    return requestJson<BulkDeleteQueueResponse>('/api/posts/bulk-delete', {
+      method: 'POST',
       body: JSON.stringify(payload),
     });
   },
