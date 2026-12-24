@@ -226,9 +226,9 @@ export function DashboardPage() {
       const payload =
         confirmMode === 'all'
           ? {
-              all: true,
-              status: isQueueStatusFilter(statusFilter) ? statusFilter : undefined,
-            }
+            all: true,
+            status: isQueueStatusFilter(statusFilter) ? statusFilter : undefined,
+          }
           : { ids: selectedIds };
 
       const result = await apiClient.bulkDeleteQueuePosts(payload);
@@ -401,7 +401,7 @@ export function DashboardPage() {
           {canShowQueueActions && activeQueueCount > 0 && (
             <button
               type="button"
-              className="btn btn-sm btn-danger"
+              className="btn btn-sm btn-ghost-danger"
               onClick={() => setConfirmMode('all')}
               disabled={deleting || loading}
               title="Xóa toàn bộ bài đang ở hàng đợi"
@@ -483,8 +483,16 @@ export function DashboardPage() {
           ))}
         </div>
       ) : (
-        <div className="unified-list">
-          {posts.map((post) => (
+        (() => {
+          const queueGroup = posts.filter(isQueuedPost);
+          const doneGroup = posts.filter((p) => !isQueuedPost(p));
+          const shouldGroup =
+            statusFilter === 'all' &&
+            !onlyDuplicates &&
+            queueGroup.length > 0 &&
+            doneGroup.length > 0;
+
+          const renderCard = (post: Post) => (
             <PostListItem
               key={post.id}
               post={post}
@@ -496,8 +504,34 @@ export function DashboardPage() {
               onCopyText={handleCopyText}
               onDownloadComplete={(msg) => showToast(msg, 'info')}
             />
-          ))}
-        </div>
+          );
+
+          if (!shouldGroup) {
+            return <div className="post-list">{posts.map(renderCard)}</div>;
+          }
+
+          return (
+            <div className="post-groups">
+              <section className="post-group">
+                <div className="post-group-header">
+                  <span className="post-group-dot queue" aria-hidden="true" />
+                  <h2 className="post-group-title">Hàng đợi cần đăng</h2>
+                  <span className="post-group-count">{queueGroup.length}</span>
+                </div>
+                <div className="post-list">{queueGroup.map(renderCard)}</div>
+              </section>
+
+              <section className="post-group">
+                <div className="post-group-header">
+                  <span className="post-group-dot done" aria-hidden="true" />
+                  <h2 className="post-group-title">Đã xuất bản & Bỏ qua</h2>
+                  <span className="post-group-count">{doneGroup.length}</span>
+                </div>
+                <div className="post-list">{doneGroup.map(renderCard)}</div>
+              </section>
+            </div>
+          );
+        })()
       )}
 
       {totalPages > 1 && (
@@ -547,9 +581,8 @@ export function DashboardPage() {
         title="Xác nhận xóa bài viết trong hàng đợi"
         description={
           confirmMode === 'all'
-            ? `Bạn có chắc chắn muốn xóa toàn bộ bài viết đang ở hàng đợi${
-                isQueueStatusFilter(statusFilter) ? ` (${STATUS_LABELS[statusFilter]})` : ''
-              }? Hành động này không thể hoàn tác.`
+            ? `Bạn có chắc chắn muốn xóa toàn bộ bài viết đang ở hàng đợi${isQueueStatusFilter(statusFilter) ? ` (${STATUS_LABELS[statusFilter]})` : ''
+            }? Hành động này không thể hoàn tác.`
             : `Bạn có chắc chắn muốn xóa ${selectedIds.length} bài viết đã chọn khỏi hàng đợi? Hành động này không thể hoàn tác.`
         }
         confirmLabel="Xác nhận xóa"
