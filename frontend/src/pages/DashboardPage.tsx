@@ -8,15 +8,22 @@ import {
   Link2,
   RefreshCw,
   Search,
+  Trash2,
 } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { apiClient } from '../api/client';
 import { DownloadAllButton } from '../components/DownloadAllButton';
-import type { Post, PostStatus } from '../types/post';
+import type { Post, PostStatus, QueuePostStatus } from '../types/post';
 import { formatAlarmSchedule, formatDateTime, STATUS_LABELS } from '../utils/format';
 
 type StatusFilter = 'all' | PostStatus;
+
+const isQueuedPost = (post: Post): boolean =>
+  post.status === 'pending' || post.status === 'scheduled';
+
+const isQueueStatusFilter = (status: StatusFilter): status is QueuePostStatus =>
+  status === 'pending' || status === 'scheduled';
 
 const STATUS_TABS: Array<{ value: StatusFilter; label: string }> = [
   { value: 'all', label: 'Tất cả' },
@@ -43,6 +50,9 @@ export function DashboardPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [confirmMode, setConfirmMode] = useState<'selected' | 'all' | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const showToast = (message: string) => {
     setToast(message);
@@ -83,6 +93,70 @@ export function DashboardPage() {
   useEffect(() => {
     void fetchPosts();
   }, [fetchPosts]);
+
+  useEffect(() => {
+    setSelectedIds([]);
+  }, [page, statusFilter, onlyDuplicates, debouncedSearch]);
+
+  const queuedPostsOnPage = useMemo(() => posts.filter(isQueuedPost), [posts]);
+  const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+  const allQueuedOnPageSelected =
+    queuedPostsOnPage.length > 0 && queuedPostsOnPage.every((p) => selectedSet.has(p.id));
+  const canShowQueueActions =
+    statusFilter === 'all' || statusFilter === 'pending' || statusFilter === 'scheduled';
+
+  const toggleSelectPost = (postId: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(postId) ? prev.filter((id) => id !== postId) : [...prev, postId],
+    );
+  };
+
+  const toggleSelectAllOnPage = () => {
+    if (allQueuedOnPageSelected) {
+      const pageIds = new Set(queuedPostsOnPage.map((p) => p.id));
+      setSelectedIds((prev) => prev.filter((id) => !pageIds.has(id)));
+    } else {
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        for (const p of queuedPostsOnPage) {
+          next.add(p.id);
+        }
+        return Array.from(next);
+      });
+    }
+  };
+
+  const handleBulkDeleteConfirm = async () => {
+    if (!confirmMode) return;
+    setDeleting(true);
+    try {
+      const payload =
+        confirmMode === 'all'
+          ? {
+              all: true,
+              status: isQueueStatusFilter(statusFilter) ? statusFilter : undefined,
+            }
+          : { ids: selectedIds };
+
+      const result = await apiClient.bulkDeleteQueuePosts(payload);
+      setConfirmMode(null);
+      setSelectedIds([]);
+      showToast(
+        result.deletedCount > 0
+          ? `Đã xóa ${result.deletedCount} bài viết khỏi danh sách chờ`
+          : 'Không có bài viết chờ đăng nào để xóa',
+      );
+      if (page > 1 && (confirmMode === 'all' || selectedIds.length >= posts.length)) {
+        setPage(1);
+      } else {
+        await fetchPosts();
+      }
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : 'Xóa hàng loạt thất bại');
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   const handleStatusChange = (next: StatusFilter) => {
     setStatusFilter(next);
@@ -182,6 +256,71 @@ export function DashboardPage() {
         </div>
       </section>
 
+      {canShowQueueActions && (queuedPostsOnPage.length > 0 || selectedIds.length > 0) && (
+        <section className="card bulk-bar" aria-label="Thao tác hàng loạt bài chờ đăng">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+            {queuedPostsOnPage.length > 0 && (
+              <label
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  fontSize: 13,
+                  cursor: 'pointer',
+                  userSelect: 'none',
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={allQueuedOnPageSelected}
+                  onChange={toggleSelectAllOnPage}
+                />
+                <span>Chọn tất cả trang này ({queuedPostsOnPage.length} bài chờ đăng)</span>
+              </label>
+            )}
+
+            {selectedIds.length > 0 && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <span style={{ fontSize: 13, fontWeight: 600 }}>
+                  Đã chọn {selectedIds.length} bài
+                </span>
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ padding: '5px 10px', fontSize: 13 }}
+                  onClick={() => setSelectedIds([])}
+                  disabled={deleting}
+                >
+                  Bỏ chọn
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-danger"
+                  style={{ padding: '5px 10px', fontSize: 13 }}
+                  onClick={() => setConfirmMode('selected')}
+                  disabled={deleting}
+                >
+                  <Trash2 size={14} /> Xóa đã chọn ({selectedIds.length})
+                </button>
+              </div>
+            )}
+          </div>
+
+          <button
+            type="button"
+            className="btn btn-danger"
+            style={{ padding: '6px 12px', fontSize: 13 }}
+            onClick={() => setConfirmMode('all')}
+            disabled={deleting || loading}
+          >
+            <Trash2 size={14} />{' '}
+            {isQueueStatusFilter(statusFilter)
+              ? `Xóa tất cả ${STATUS_LABELS[statusFilter]}`
+              : 'Xóa tất cả bài chờ đăng'}
+          </button>
+        </section>
+      )}
+
       {error && (
         <div className="card" style={{ borderColor: '#fecaca', background: '#fef2f2', marginBottom: 16 }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
@@ -212,11 +351,13 @@ export function DashboardPage() {
             const attachments = Array.isArray(post.attachments) ? post.attachments : [];
             const previewText = (post.finalContent || post.rawContent || '').trim();
             const hasActiveAlarm = Boolean(post.alarm?.isEnabled);
+            const queued = isQueuedPost(post);
+            const isSelected = selectedSet.has(post.id);
 
             return (
               <article
                 key={post.id}
-                className="card post-card"
+                className={`card post-card${isSelected ? ' selected' : ''}`}
                 onClick={() => navigate(`/posts/${post.id}`)}
                 onKeyDown={(event) => {
                   if (event.key === 'Enter' || event.key === ' ') {
@@ -229,6 +370,17 @@ export function DashboardPage() {
               >
                 <div className="post-card-header">
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    {queued && (
+                      <input
+                        type="checkbox"
+                        aria-label={`Chọn bài viết của ${post.authorName}`}
+                        checked={isSelected}
+                        onClick={(event) => event.stopPropagation()}
+                        onKeyDown={(event) => event.stopPropagation()}
+                        onChange={() => toggleSelectPost(post.id)}
+                        style={{ cursor: 'pointer', width: 16, height: 16 }}
+                      />
+                    )}
                     <strong style={{ fontSize: 15 }}>{post.authorName}</strong>
                     <span className={`badge badge-${post.status}`}>
                       {STATUS_LABELS[post.status]}
@@ -339,6 +491,48 @@ export function DashboardPage() {
             >
               Sau <ChevronRight size={15} />
             </button>
+          </div>
+        </div>
+      )}
+      {confirmMode && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="bulk-delete-title"
+          onClick={() => {
+            if (!deleting) setConfirmMode(null);
+          }}
+        >
+          <div className="modal-dialog" onClick={(event) => event.stopPropagation()}>
+            <h2 id="bulk-delete-title" style={{ margin: '0 0 8px', fontSize: 18 }}>
+              Xác nhận xóa bài viết chờ đăng
+            </h2>
+            <p style={{ margin: '0 0 18px', fontSize: 14, color: 'var(--text-muted)' }}>
+              {confirmMode === 'all'
+                ? `Bạn có chắc chắn muốn xóa tất cả bài viết đang chờ đăng${
+                    isQueueStatusFilter(statusFilter) ? ` (${STATUS_LABELS[statusFilter]})` : ''
+                  }? Hành động này không thể hoàn tác.`
+                : `Bạn có chắc chắn muốn xóa ${selectedIds.length} bài viết đã chọn? Hành động này không thể hoàn tác.`}
+            </p>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => setConfirmMode(null)}
+                disabled={deleting}
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger"
+                onClick={() => void handleBulkDeleteConfirm()}
+                disabled={deleting}
+              >
+                <Trash2 size={14} /> {deleting ? 'Đang xóa...' : 'Xác nhận xóa'}
+              </button>
+            </div>
           </div>
         </div>
       )}

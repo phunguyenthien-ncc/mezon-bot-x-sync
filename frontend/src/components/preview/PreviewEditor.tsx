@@ -1,0 +1,115 @@
+import { AlertTriangle, Check, Loader2, RotateCcw, Save } from 'lucide-react';
+import { countPostCharacters, X_MAX_CHAR_COUNT } from '../../utils/xWebIntent';
+import { useDraftSave } from './useDraftSave';
+
+export { countPostCharacters, X_MAX_CHAR_COUNT };
+
+interface PreviewEditorProps {
+  value: string;
+  rawContent: string;
+  onChange: (nextValue: string) => void;
+  onSave: (valueToSave: string) => Promise<void>;
+  disabled?: boolean;
+}
+
+export function PreviewEditor({
+  value,
+  rawContent,
+  onChange,
+  onSave,
+  disabled = false,
+}: PreviewEditorProps) {
+  const { saveState, saveError, schedule, flush } = useDraftSave(onSave, 650);
+
+  const edit = (next: string) => {
+    onChange(next);
+    schedule(next);
+  };
+
+  const charCount = countPostCharacters(value);
+  const isOverLimit = charCount > X_MAX_CHAR_COUNT;
+  const remaining = X_MAX_CHAR_COUNT - charCount;
+
+  return (
+    <section className="card compose-card">
+      <div className="section-header">
+        <div>
+          <h2 className="section-title">Nội dung đăng lên X</h2>
+          <p className="section-subtitle">
+            Chỉnh sửa hoặc dán nội dung trực tiếp. Dữ liệu gốc từ Mezon luôn được giữ nguyên.
+          </p>
+        </div>
+
+        <div className="editor-actions">
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => edit(rawContent)}
+            disabled={disabled || value === rawContent}
+            title="Khôi phục nội dung gốc từ Mezon"
+          >
+            <RotateCcw size={14} />
+            Khôi phục bản gốc
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm btn-primary"
+            onClick={flush}
+            disabled={disabled || (saveState !== 'dirty' && saveState !== 'error')}
+          >
+            {saveState === 'saving' ? (
+              <Loader2 size={14} className="spin" />
+            ) : (
+              <Save size={14} />
+            )}
+            Lưu
+          </button>
+        </div>
+      </div>
+
+      <textarea
+        className={`textarea editor-textarea ${isOverLimit ? 'textarea-error' : ''}`}
+        rows={8}
+        value={value}
+        onChange={(e) => edit(e.target.value)}
+        placeholder="Nhập hoặc dán nội dung sẽ đăng lên X..."
+        disabled={disabled}
+        aria-label="Nội dung bài đăng X"
+      />
+
+      <div className="editor-footer">
+        <div className="save-status">
+          {saveState === 'saving' && (
+            <span className="text-muted">
+              <Loader2 size={13} className="spin" /> Đang tự động lưu...
+            </span>
+          )}
+          {saveState === 'saved' && (
+            <span className="text-success">
+              <Check size={13} /> Đã lưu thay đổi
+            </span>
+          )}
+          {saveState === 'dirty' && <span className="text-muted">Chưa lưu...</span>}
+          {saveState === 'error' && (
+            <span className="text-danger">{saveError ?? 'Lỗi khi lưu nội dung'}</span>
+          )}
+        </div>
+
+        <div className={`char-counter ${isOverLimit ? 'char-counter-over' : ''}`}>
+          <strong>{charCount}</strong> / {X_MAX_CHAR_COUNT} ký tự
+          {isOverLimit && <span> (vượt {Math.abs(remaining)} ký tự)</span>}
+        </div>
+      </div>
+
+      {isOverLimit && (
+        <div className="alert alert-warning" role="alert">
+          <AlertTriangle size={16} />
+          <span>
+            Nội dung đang vượt quá giới hạn {X_MAX_CHAR_COUNT} ký tự của X ({charCount}/
+            {X_MAX_CHAR_COUNT}). Hãy rút gọn trước khi đăng nếu không dùng X Premium.
+          </span>
+        </div>
+      )}
+    </section>
+  );
+}

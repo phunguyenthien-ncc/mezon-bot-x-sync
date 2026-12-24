@@ -11,6 +11,52 @@ export interface UpsertAlarmInput {
   is_enabled?: boolean;
 }
 
+export interface UpsertContactInput {
+  username: string;
+  mezon_user_id: string;
+}
+
+export interface CreateFixedAlarmInput {
+  alarm_time: string;
+  repeat_days?: number[];
+  timezone?: string;
+  contact_id?: string | null;
+  target_mezon_user_id: string;
+  target_username: string;
+  note?: string | null;
+  is_enabled?: boolean;
+}
+
+export interface UpdateFixedAlarmInput {
+  alarm_time?: string;
+  repeat_days?: number[];
+  contact_id?: string | null;
+  target_mezon_user_id?: string;
+  target_username?: string;
+  note?: string | null;
+  is_enabled?: boolean;
+}
+
+export interface BulkCreateFixedAlarmsInput {
+  alarm_times: string[];
+  repeat_days?: number[];
+  timezone?: string;
+  contacts: Array<{
+    contact_id?: string | null;
+    target_mezon_user_id: string;
+    target_username: string;
+  }>;
+  note?: string | null;
+  is_enabled?: boolean;
+}
+
+export interface BulkAssignFixedAlarmsInput {
+  ids: string[];
+  contact_id?: string | null;
+  target_mezon_user_id: string;
+  target_username: string;
+}
+
 @Injectable()
 export class AlarmsService {
   constructor(private readonly prisma: PrismaService) {}
@@ -79,5 +125,210 @@ export class AlarmsService {
 
       return alarm;
     });
+  }
+
+  async listContacts() {
+    return this.prisma.mezonContact.findMany({
+      orderBy: [{ username: 'asc' }, { createdAt: 'desc' }],
+    });
+  }
+
+  async upsertContact(input: UpsertContactInput) {
+    const username = input.username.trim();
+    const mezonUserId = input.mezon_user_id.trim();
+    return this.prisma.mezonContact.upsert({
+      where: { mezonUserId },
+      create: { username, mezonUserId },
+      update: { username },
+    });
+  }
+
+  async deleteContact(id: string) {
+    const existing = await this.prisma.mezonContact.findUnique({ where: { id } });
+    if (!existing) {
+      throw new NotFoundException(`Không tìm thấy contact ${id}`);
+    }
+    await this.prisma.mezonContact.delete({ where: { id } });
+    return { deleted: true };
+  }
+
+  async listFixedAlarms() {
+    return this.prisma.fixedAlarm.findMany({
+      orderBy: [{ alarmTime: 'asc' }, { createdAt: 'desc' }],
+      include: { contact: true },
+    });
+  }
+
+  async createFixedAlarm(input: CreateFixedAlarmInput) {
+    const repeatDays = [...new Set(input.repeat_days ?? [])].sort((a, b) => a - b);
+    let targetMezonUserId = input.target_mezon_user_id.trim();
+    let targetUsername = input.target_username.trim();
+    const contactId: string | null = input.contact_id ?? null;
+
+    if (contactId) {
+      const contact = await this.prisma.mezonContact.findUnique({ where: { id: contactId } });
+      if (!contact) {
+        throw new NotFoundException(`Không tìm thấy contact ${contactId}`);
+      }
+      targetMezonUserId = contact.mezonUserId;
+      targetUsername = contact.username;
+    }
+
+    return this.prisma.fixedAlarm.create({
+      data: {
+        alarmTime: input.alarm_time,
+        repeatDays: repeatDays as unknown as Prisma.InputJsonValue,
+        timezone: input.timezone || 'Asia/Ho_Chi_Minh',
+        contactId,
+        targetMezonUserId,
+        targetUsername,
+        note: input.note?.trim() || null,
+        isEnabled: input.is_enabled ?? true,
+      },
+      include: { contact: true },
+    });
+  }
+
+  async updateFixedAlarm(id: string, input: UpdateFixedAlarmInput) {
+    const existing = await this.prisma.fixedAlarm.findUnique({ where: { id } });
+    if (!existing) {
+      throw new NotFoundException(`Không tìm thấy lịch báo thức cố định ${id}`);
+    }
+
+    const data: Prisma.FixedAlarmUpdateInput = {};
+    if (input.alarm_time !== undefined) data.alarmTime = input.alarm_time;
+    if (input.repeat_days !== undefined) {
+      const repeatDays = [...new Set(input.repeat_days)].sort((a, b) => a - b);
+      data.repeatDays = repeatDays as unknown as Prisma.InputJsonValue;
+    }
+    if (input.note !== undefined) {
+      data.note = input.note?.trim() || null;
+    }
+    if (input.is_enabled !== undefined) {
+      data.isEnabled = input.is_enabled;
+    }
+
+    if (input.contact_id !== undefined) {
+      if (input.contact_id === null) {
+        data.contact = { disconnect: true };
+        if (input.target_mezon_user_id !== undefined) {
+          data.targetMezonUserId = input.target_mezon_user_id.trim();
+        }
+        if (input.target_username !== undefined) {
+          data.targetUsername = input.target_username.trim();
+        }
+      } else {
+        const contact = await this.prisma.mezonContact.findUnique({
+          where: { id: input.contact_id },
+        });
+        if (!contact) {
+          throw new NotFoundException(`Không tìm thấy contact ${input.contact_id}`);
+        }
+        data.contact = { connect: { id: contact.id } };
+        data.targetMezonUserId = contact.mezonUserId;
+        data.targetUsername = contact.username;
+      }
+    } else {
+      if (input.target_mezon_user_id !== undefined) {
+        data.targetMezonUserId = input.target_mezon_user_id.trim();
+      }
+      if (input.target_username !== undefined) {
+        data.targetUsername = input.target_username.trim();
+      }
+    }
+
+    return this.prisma.fixedAlarm.update({
+      where: { id },
+      data,
+      include: { contact: true },
+    });
+  }
+
+  async deleteFixedAlarm(id: string) {
+    const existing = await this.prisma.fixedAlarm.findUnique({ where: { id } });
+    if (!existing) {
+      throw new NotFoundException(`Không tìm thấy lịch báo thức cố định ${id}`);
+    }
+    await this.prisma.fixedAlarm.delete({ where: { id } });
+    return { deleted: true };
+  }
+
+  async bulkCreateFixedAlarms(input: BulkCreateFixedAlarmsInput) {
+    const uniqueTimes = [...new Set(input.alarm_times)].sort();
+    const repeatDays = [...new Set(input.repeat_days ?? [])].sort((a, b) => a - b);
+    const timezone = input.timezone || 'Asia/Ho_Chi_Minh';
+    const note = input.note?.trim() || null;
+    const isEnabled = input.is_enabled ?? true;
+
+    const existing = await this.prisma.fixedAlarm.findMany({
+      where: { alarmTime: { in: uniqueTimes } },
+      select: { alarmTime: true, targetMezonUserId: true },
+    });
+    const existingKeys = new Set(existing.map((e) => `${e.alarmTime}::${e.targetMezonUserId}`));
+
+    const created = [];
+    for (const alarmTime of uniqueTimes) {
+      for (const c of input.contacts) {
+        const userId = c.target_mezon_user_id.trim();
+        const username = c.target_username.trim();
+        const key = `${alarmTime}::${userId}`;
+        if (existingKeys.has(key)) continue;
+        existingKeys.add(key);
+
+        const row = await this.prisma.fixedAlarm.create({
+          data: {
+            alarmTime,
+            repeatDays: repeatDays as unknown as Prisma.InputJsonValue,
+            timezone,
+            contactId: c.contact_id ?? null,
+            targetMezonUserId: userId,
+            targetUsername: username,
+            note,
+            isEnabled,
+          },
+          include: { contact: true },
+        });
+        created.push(row);
+      }
+    }
+
+    return { created, createdCount: created.length };
+  }
+
+  async bulkAssignFixedAlarms(input: BulkAssignFixedAlarmsInput) {
+    let targetMezonUserId = input.target_mezon_user_id.trim();
+    let targetUsername = input.target_username.trim();
+    const contactId: string | null = input.contact_id ?? null;
+
+    if (contactId) {
+      const contact = await this.prisma.mezonContact.findUnique({ where: { id: contactId } });
+      if (!contact) {
+        throw new NotFoundException(`Không tìm thấy contact ${contactId}`);
+      }
+      targetMezonUserId = contact.mezonUserId;
+      targetUsername = contact.username;
+    }
+
+    const result = await this.prisma.fixedAlarm.updateMany({
+      where: { id: { in: input.ids } },
+      data: {
+        contactId,
+        targetMezonUserId,
+        targetUsername,
+      },
+    });
+
+    return { updatedCount: result.count };
+  }
+
+  async getFixedAlarmById(id: string) {
+    const alarm = await this.prisma.fixedAlarm.findUnique({
+      where: { id },
+      include: { contact: true },
+    });
+    if (!alarm) {
+      throw new NotFoundException(`Không tìm thấy lịch báo thức cố định ${id}`);
+    }
+    return alarm;
   }
 }
