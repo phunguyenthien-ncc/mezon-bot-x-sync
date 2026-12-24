@@ -19,6 +19,14 @@ export interface UpdatePostInput {
   status?: PostStatus;
 }
 
+export interface BulkDeleteQueuePostsInput {
+  ids?: string[];
+  all?: boolean;
+  status?: PostStatus;
+}
+
+const QUEUE_STATUSES: PostStatus[] = [PostStatus.pending, PostStatus.scheduled];
+
 @Injectable()
 export class PostsService {
   private readonly logger = new Logger(PostsService.name);
@@ -179,5 +187,26 @@ export class PostsService {
 
       return updated;
     });
+  }
+
+  async bulkDeleteQueuePosts(input: BulkDeleteQueuePostsInput): Promise<{ deletedCount: number }> {
+    const allowedStatuses =
+      input.status && QUEUE_STATUSES.includes(input.status) ? [input.status] : QUEUE_STATUSES;
+
+    const where: Prisma.PostWhereInput = {
+      status: { in: allowedStatuses },
+    };
+
+    if (!input.all) {
+      const ids = input.ids ?? [];
+      if (ids.length === 0) {
+        return { deletedCount: 0 };
+      }
+      where.id = { in: ids };
+    }
+
+    const result = await this.prisma.post.deleteMany({ where });
+    this.logger.log(`Bulk deleted ${result.count} queued post(s)`);
+    return { deletedCount: result.count };
   }
 }
