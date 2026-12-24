@@ -11,6 +11,8 @@ import type {
   Post,
   PostAlarm,
   PostsListResponse,
+  SummarizePostPayload,
+  SummarizePostResponse,
   UpdateFixedAlarmPayload,
   UpdatePostPayload,
   UpsertAlarmPayload,
@@ -118,6 +120,13 @@ export const apiClient = {
 
   updatePost(id: string, payload: UpdatePostPayload): Promise<Post> {
     return updatePostInOrder(id, payload);
+  },
+
+  summarizePost(id: string, payload: SummarizePostPayload = {}): Promise<SummarizePostResponse> {
+    return requestJson<SummarizePostResponse>(`/api/posts/${encodeURIComponent(id)}/summarize`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
   },
 
   upsertAlarm(id: string, payload: UpsertAlarmPayload): Promise<PostAlarm> {

@@ -1,5 +1,6 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { PostStatus, Prisma } from '@prisma/client';
+import { MezonBotService } from '../mezon/mezon-bot.service';
 import { PrismaService } from '../prisma/prisma.service';
 
 export interface UpsertAlarmInput {
@@ -59,7 +60,10 @@ export interface BulkAssignFixedAlarmsInput {
 
 @Injectable()
 export class AlarmsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly mezonBotService?: MezonBotService,
+  ) {}
 
   async upsertAlarm(postId: string, input: UpsertAlarmInput) {
     const post = await this.prisma.post.findUnique({ where: { id: postId } });
@@ -128,18 +132,44 @@ export class AlarmsService {
   }
 
   async listContacts() {
-    return this.prisma.mezonContact.findMany({
+    const contacts = await this.prisma.mezonContact.findMany({
       orderBy: [{ username: 'asc' }, { createdAt: 'desc' }],
     });
+    if (!this.mezonBotService || contacts.length === 0) {
+      return contacts;
+    }
+    return Promise.all(
+      contacts.map(async (contact) => {
+        if (contact.avatarUrl) return contact;
+        const liveAvatar = await this.mezonBotService!.getUserAvatarUrl(contact.mezonUserId);
+        if (!liveAvatar) return contact;
+        await this.prisma.mezonContact
+          .update({ where: { id: contact.id }, data: { avatarUrl: liveAvatar } })
+          .catch(() => undefined);
+        return { ...contact, avatarUrl: liveAvatar };
+      }),
+    );
   }
 
   async upsertContact(input: UpsertContactInput) {
     const username = input.username.trim();
     const mezonUserId = input.mezon_user_id.trim();
+    let avatarUrl = (await this.mezonBotService?.getUserAvatarUrl(mezonUserId)) ?? null;
+    if (!avatarUrl) {
+      const latestPost = await this.prisma.post
+        .findFirst({
+          where: { authorMezonId: mezonUserId, authorAvatarUrl: { not: null } },
+          orderBy: { createdAt: 'desc' },
+          select: { authorAvatarUrl: true },
+        })
+        .catch(() => null);
+      avatarUrl = latestPost?.authorAvatarUrl ?? null;
+    }
+
     return this.prisma.mezonContact.upsert({
       where: { mezonUserId },
-      create: { username, mezonUserId },
-      update: { username },
+      create: { username, mezonUserId, avatarUrl },
+      update: avatarUrl ? { username, avatarUrl } : { username },
     });
   }
 

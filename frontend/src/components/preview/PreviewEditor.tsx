@@ -4,11 +4,21 @@ import {
   Columns2,
   Copy,
   Edit3,
+  Globe,
+  Hash,
   Loader2,
+  MessageSquarePlus,
+  RefreshCw,
   RotateCcw,
   Save,
+  Scissors,
+  Send,
+  Sparkles,
+  Wand2,
+  X,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { SummarizePostPayload, SummarizePostResponse } from '../../types/post';
 import { countPostCharacters, X_MAX_CHAR_COUNT } from '../../utils/xWebIntent';
 import { useDraftSave } from './useDraftSave';
 
@@ -16,11 +26,19 @@ export { countPostCharacters, X_MAX_CHAR_COUNT };
 
 export type DraftSaveStatus = 'idle' | 'dirty' | 'saving' | 'saved' | 'error';
 
+const QUICK_FEEDBACK_PRESETS = [
+  { label: 'Ngắn gọn hơn', prompt: 'Viết ngắn gọn hơn, dưới 200 ký tự nhưng vẫn đủ ý chính', icon: Scissors },
+  { label: 'Chuyên nghiệp hơn', prompt: 'Viết lại theo giọng văn chuyên nghiệp, mạch lạc và thu hút hơn', icon: Wand2 },
+  { label: 'Dịch tiếng Anh', prompt: 'Dịch sang tiếng Anh tự nhiên, chuẩn phong cách bài đăng X', icon: Globe },
+  { label: 'Thêm hashtag', prompt: 'Giữ nguyên ý chính và thêm 2–3 hashtag tiếng Anh/Việt phù hợp ở cuối', icon: Hash },
+];
+
 interface PreviewEditorProps {
   value: string;
   rawContent: string;
   onChange: (nextValue: string) => void;
   onSave: (valueToSave: string) => Promise<void>;
+  onSummarize?: (payload: SummarizePostPayload) => Promise<SummarizePostResponse>;
   onSaveStatusChange?: (state: {
     status: DraftSaveStatus;
     error: string;
@@ -76,12 +94,24 @@ export function PreviewEditor({
   rawContent,
   onChange,
   onSave,
+  onSummarize,
   onSaveStatusChange,
   disabled = false,
 }: PreviewEditorProps) {
   const { saveState, saveError, schedule, flush } = useDraftSave(onSave, 650);
   const [mode, setMode] = useState<'edit' | 'compare'>('edit');
   const [copiedText, setCopiedText] = useState(false);
+
+  // AI Summarize + Feedback state
+  const [aiOpen, setAiOpen] = useState(false);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiSummary, setAiSummary] = useState('');
+  const [aiModel, setAiModel] = useState('');
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [showFeedback, setShowFeedback] = useState(false);
+  const [feedbackInput, setFeedbackInput] = useState('');
+  const [copiedAi, setCopiedAi] = useState(false);
+  const feedbackInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     onSaveStatusChange?.({ status: saveState, error: saveError, retry: flush });
@@ -114,8 +144,63 @@ export function PreviewEditor({
     }
   };
 
+  const runSummarize = async (feedback?: string) => {
+    if (!onSummarize) return;
+    const sourceContent = (rawContent || value).trim();
+    if (!sourceContent) {
+      setAiOpen(true);
+      setAiError('Nội dung bài viết đang trống, không thể tóm tắt.');
+      return;
+    }
+
+    setAiOpen(true);
+    setAiLoading(true);
+    setAiError(null);
+    try {
+      const res = await onSummarize({
+        content: sourceContent,
+        ...(feedback?.trim()
+          ? { previous_summary: aiSummary || value, feedback: feedback.trim() }
+          : {}),
+      });
+      setAiSummary(res.summary);
+      setAiModel(res.model);
+      if (feedback?.trim()) {
+        setFeedbackInput('');
+      }
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : 'Không thể tóm tắt bằng AI lúc này.');
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
+  const handleApplyAiSummary = () => {
+    if (!aiSummary.trim()) return;
+    edit(aiSummary);
+    setMode('edit');
+  };
+
+  const handleCopyAiSummary = async () => {
+    if (!aiSummary.trim() || !navigator.clipboard?.writeText) return;
+    try {
+      await navigator.clipboard.writeText(aiSummary);
+      setCopiedAi(true);
+      window.setTimeout(() => setCopiedAi(false), 1800);
+    } catch {
+      // Ignore clipboard error
+    }
+  };
+
+  const handleFeedbackSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!feedbackInput.trim() || aiLoading) return;
+    void runSummarize(feedbackInput);
+  };
+
   const charCount = countPostCharacters(value);
   const isOverLimit = charCount > X_MAX_CHAR_COUNT;
+  const aiSummaryCharCount = countPostCharacters(aiSummary);
 
   return (
     <section className="card">
@@ -126,7 +211,179 @@ export function PreviewEditor({
             Soạn thảo trực tiếp; bản gốc tiếng Việt từ Mezon luôn được giữ nguyên.
           </p>
         </div>
+
+        {onSummarize && (
+          <button
+            type="button"
+            className="btn btn-sm btn-ai"
+            onClick={() => void runSummarize()}
+            disabled={disabled || aiLoading || !(rawContent || value).trim()}
+            title="Dùng AI MezonLLM tóm tắt bài viết cho X"
+          >
+            {aiLoading ? <Loader2 size={14} className="spin" /> : <Sparkles size={14} />}
+            {aiLoading ? 'Đang tóm tắt...' : 'AI Tóm tắt'}
+          </button>
+        )}
       </div>
+
+      {aiOpen && (
+        <div className="ai-summary-panel" aria-live="polite">
+          <div className="ai-summary-header">
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 9 }}>
+              <span className="ai-badge-icon" aria-hidden="true">
+                <Sparkles size={13} />
+              </span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
+                <strong style={{ fontSize: 13.5, letterSpacing: '-0.01em' }}>
+                  Trợ lý AI MezonLLM
+                </strong>
+                {aiModel && <span className="ai-model-pill">{aiModel}</span>}
+              </div>
+            </div>
+
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+              {aiSummary && !aiLoading && (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost btn-icon"
+                  onClick={() => void runSummarize()}
+                  title="Tạo bản tóm tắt mới"
+                  aria-label="Tạo bản tóm tắt mới"
+                  style={{ width: 26, height: 26 }}
+                >
+                  <RefreshCw size={13} />
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost btn-icon"
+                onClick={() => setAiOpen(false)}
+                aria-label="Đóng khung AI tóm tắt"
+                style={{ width: 26, height: 26 }}
+              >
+                <X size={14} />
+              </button>
+            </div>
+          </div>
+
+          {aiError && (
+            <div className="alert alert-danger" style={{ marginTop: 10, marginBottom: 0 }}>
+              <AlertTriangle size={14} />
+              <span>{aiError}</span>
+            </div>
+          )}
+
+          {aiLoading ? (
+            <div className="ai-skeleton-wrap">
+              <div className="ai-skeleton-label">
+                <Loader2 size={14} className="spin" />
+                <span>Đang biên tập bản tóm tắt tối ưu cho X...</span>
+              </div>
+              <div className="skeleton ai-skel-line" style={{ width: '96%' }} />
+              <div className="skeleton ai-skel-line" style={{ width: '84%' }} />
+              <div className="skeleton ai-skel-line" style={{ width: '58%' }} />
+            </div>
+          ) : (
+            aiSummary && (
+              <>
+                <div className="ai-summary-body">{aiSummary}</div>
+
+                <div className="ai-summary-actions">
+                  <span
+                    className={`ai-char-pill${aiSummaryCharCount > X_MAX_CHAR_COUNT ? ' over' : ''}`}
+                  >
+                    <span className="ai-char-dot" aria-hidden="true" />
+                    <strong>{aiSummaryCharCount}</strong> / {X_MAX_CHAR_COUNT} ký tự
+                  </span>
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost"
+                      onClick={() => void handleCopyAiSummary()}
+                      title="Sao chép bản tóm tắt"
+                    >
+                      {copiedAi ? <Check size={13} className="text-success" /> : <Copy size={13} />}
+                      {copiedAi ? 'Đã chép' : 'Sao chép'}
+                    </button>
+
+                    <button
+                      type="button"
+                      className={`btn btn-sm${showFeedback ? ' btn-secondary-active' : ''}`}
+                      onClick={() => {
+                        setShowFeedback((prev) => {
+                          const next = !prev;
+                          if (next) {
+                            window.setTimeout(() => feedbackInputRef.current?.focus(), 30);
+                          }
+                          return next;
+                        });
+                      }}
+                    >
+                      <MessageSquarePlus size={13} />
+                      Góp ý viết lại
+                    </button>
+
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-accent"
+                      onClick={handleApplyAiSummary}
+                      disabled={disabled}
+                    >
+                      <Check size={13} />
+                      Áp dụng vào bài đăng
+                    </button>
+                  </div>
+                </div>
+
+                {showFeedback && (
+                  <div className="ai-feedback-box">
+                    <div className="ai-feedback-presets">
+                      {QUICK_FEEDBACK_PRESETS.map((preset) => {
+                        const Icon = preset.icon;
+                        return (
+                          <button
+                            key={preset.label}
+                            type="button"
+                            className="ai-preset-chip"
+                            onClick={() => void runSummarize(preset.prompt)}
+                            disabled={aiLoading}
+                          >
+                            <Icon size={12} />
+                            <span>{preset.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <form onSubmit={handleFeedbackSubmit} className="ai-feedback-command">
+                      <input
+                        ref={feedbackInputRef}
+                        type="text"
+                        className="ai-feedback-input"
+                        value={feedbackInput}
+                        onChange={(e) => setFeedbackInput(e.target.value)}
+                        placeholder="Nhập góp ý để AI viết lại (vd: nhấn mạnh số liệu, bỏ emoji, thêm CTA)..."
+                        disabled={aiLoading}
+                        aria-label="Feedback để AI tóm tắt lại"
+                      />
+                      <button
+                        type="submit"
+                        className="btn btn-sm btn-accent"
+                        disabled={aiLoading || !feedbackInput.trim()}
+                        style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
+                      >
+                        <Send size={13} />
+                        Tóm tắt lại
+                      </button>
+                    </form>
+                  </div>
+                )}
+              </>
+            )
+          )}
+        </div>
+      )}
 
       <div className="editor-toolbar">
         <div className="status-tabs" role="tablist" aria-label="Chế độ soạn thảo">

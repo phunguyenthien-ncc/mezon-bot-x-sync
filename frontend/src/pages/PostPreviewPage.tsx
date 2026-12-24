@@ -16,7 +16,7 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { DetailStudioSkeleton } from '../components/ui/Skeleton';
 import { AuthorAvatar, DuplicateBadge, StatusBadge } from '../components/ui/StatusBadge';
 import { useWorkspace } from '../context/WorkspaceContext';
-import type { Post, UpsertAlarmPayload } from '../types/post';
+import type { Post, SummarizePostPayload, UpsertAlarmPayload } from '../types/post';
 import { formatDateTime } from '../utils/format';
 
 type LeftWorkspaceTab = 'editor' | 'preview';
@@ -116,6 +116,11 @@ function PostPreviewContent({ id }: { id?: string }) {
     setPost((current) => (current ? { ...current, finalContent: updated.finalContent } : current));
   };
 
+  const summarizeContent = async (payload: SummarizePostPayload) => {
+    if (!id) throw new Error('Không xác định được bài viết.');
+    return apiClient.summarizePost(id, payload);
+  };
+
   const saveUrl = async (payload: { include_url: boolean; custom_url: string | null }) => {
     if (!id) return;
     const updated = await apiClient.updatePost(id, payload);
@@ -176,7 +181,7 @@ function PostPreviewContent({ id }: { id?: string }) {
     <div style={{ maxWidth: 1120, margin: '0 auto' }}>
       <header className="calm-header" style={{ marginBottom: 16 }}>
         <div className="doc-header-left">
-          <AuthorAvatar name={post.authorName} size={30} />
+          <AuthorAvatar name={post.authorName} avatarUrl={post.authorAvatarUrl} size={30} />
           <strong style={{ fontSize: 15 }}>{post.authorName}</strong>
           <StatusBadge status={post.status} />
           {post.isDuplicate && <DuplicateBadge />}
@@ -244,6 +249,7 @@ function PostPreviewContent({ id }: { id?: string }) {
                 rawContent={post.rawContent}
                 onChange={setFinalContent}
                 onSave={saveContent}
+                onSummarize={summarizeContent}
                 onSaveStatusChange={setDraftState}
               />
               <UrlAttachmentBox
