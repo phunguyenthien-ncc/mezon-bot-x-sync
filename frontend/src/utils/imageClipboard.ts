@@ -1,4 +1,4 @@
-import { buildMediaProxyUrl } from '../api/posts';
+import { buildMediaProxyUrl } from '../api/client';
 import type { PostAttachment } from '../types/post';
 
 const IMAGE_EXT_REGEX = /\.(png|jpe?g|webp|gif|bmp|avif|svg)$/i;
