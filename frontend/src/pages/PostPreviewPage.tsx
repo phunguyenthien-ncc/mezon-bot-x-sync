@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { apiClient, buildMediaProxyUrl } from '../api/client';
 import { DownloadAllButton } from '../components/DownloadAllButton';
+import { PreviewEditor } from '../components/preview/PreviewEditor';
 import type { Post, PostStatus } from '../types/post';
 
 const STATUS_LABELS: Record<PostStatus, string> = {
@@ -14,7 +15,12 @@ const STATUS_LABELS: Record<PostStatus, string> = {
 
 export function PostPreviewPage() {
   const { id } = useParams<{ id: string }>();
+  return <PostPreviewContent key={id} id={id} />;
+}
+
+function PostPreviewContent({ id }: { id?: string }) {
   const [post, setPost] = useState<Post | null>(null);
+  const [finalContent, setFinalContent] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -35,7 +41,10 @@ export function PostPreviewPage() {
     apiClient
       .getPost(id)
       .then((data) => {
-        if (!cancelled) setPost(data);
+        if (!cancelled) {
+          setPost(data);
+          setFinalContent(data.finalContent);
+        }
       })
       .catch((err: unknown) => {
         if (!cancelled) {
@@ -74,6 +83,12 @@ export function PostPreviewPage() {
 
   const attachments = Array.isArray(post.attachments) ? post.attachments : [];
 
+  const saveContent = async (value: string) => {
+    if (!id) return;
+    const updated = await apiClient.updatePost(id, { final_content: value });
+    setPost((current) => current ? { ...current, finalContent: updated.finalContent } : current);
+  };
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
@@ -92,24 +107,15 @@ export function PostPreviewPage() {
       </div>
 
       <div className="grid-two">
-        <section className="card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <div>
-            <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>Nội dung (final_content)</div>
-            <div
-              style={{
-                whiteSpace: 'pre-wrap',
-                background: 'var(--surface-muted)',
-                padding: 12,
-                borderRadius: 8,
-                fontSize: 14,
-              }}
-            >
-              {post.finalContent || post.rawContent || '(Không có nội dung văn bản)'}
-            </div>
-          </div>
-
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <PreviewEditor
+            value={finalContent}
+            rawContent={post.rawContent}
+            onChange={setFinalContent}
+            onSave={saveContent}
+          />
           {attachments.length > 0 && (
-            <div>
+            <section className="card">
               <div
                 style={{
                   display: 'flex',
@@ -165,9 +171,9 @@ export function PostPreviewPage() {
                   </div>
                 ))}
               </div>
-            </div>
+            </section>
           )}
-        </section>
+        </div>
 
         <aside className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600, fontSize: 15 }}>
@@ -181,9 +187,6 @@ export function PostPreviewPage() {
           ) : (
             <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>Chưa thiết lập báo thức.</div>
           )}
-          <div style={{ fontSize: 12, color: 'var(--text-muted)', borderTop: '1px solid var(--border)', paddingTop: 10 }}>
-            Khu vực Editor 280 ký tự, Checkbox URL, Copy Image, X Web Intent và Alarm UI sẽ được tích hợp ở các task Preview (MX-14 → MX-19).
-          </div>
         </aside>
       </div>
       {toast && <div className="toast">{toast}</div>}

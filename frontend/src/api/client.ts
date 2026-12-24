@@ -11,6 +11,21 @@ import type {
 } from '../types/post';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '');
+const pendingPostUpdates = new Map<string, Promise<Post>>();
+
+function updatePostInOrder(id: string, payload: UpdatePostPayload): Promise<Post> {
+  const previous = pendingPostUpdates.get(id);
+  const update = () => requestJson<Post>(`/api/posts/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+  const current = previous ? previous.then(update, update) : update();
+  pendingPostUpdates.set(id, current);
+  void current.finally(() => {
+    if (pendingPostUpdates.get(id) === current) pendingPostUpdates.delete(id);
+  }).catch(() => undefined);
+  return current;
+}
 
 export class ApiError extends Error {
   constructor(
@@ -86,15 +101,13 @@ export const apiClient = {
     return requestJson<PostsListResponse>(`/api/posts${qs ? `?${qs}` : ''}`);
   },
 
-  getPost(id: string): Promise<Post> {
+  async getPost(id: string): Promise<Post> {
+    await pendingPostUpdates.get(id)?.catch(() => undefined);
     return requestJson<Post>(`/api/posts/${encodeURIComponent(id)}`);
   },
 
   updatePost(id: string, payload: UpdatePostPayload): Promise<Post> {
-    return requestJson<Post>(`/api/posts/${encodeURIComponent(id)}`, {
-      method: 'PATCH',
-      body: JSON.stringify(payload),
-    });
+    return updatePostInOrder(id, payload);
   },
 
   upsertAlarm(id: string, payload: UpsertAlarmPayload): Promise<PostAlarm> {
