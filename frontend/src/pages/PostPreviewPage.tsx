@@ -1,9 +1,15 @@
-import { AlertTriangle, AlarmClock, ArrowLeft, Image as ImageIcon } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { AlertTriangle, ArrowLeft } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { apiClient, buildMediaProxyUrl } from '../api/client';
-import { DownloadAllButton } from '../components/DownloadAllButton';
-import type { Post, PostStatus } from '../types/post';
+import { apiClient } from '../api/client';
+import { PostStatusActions } from '../components/actions/PostStatusActions';
+import { XWebIntentCard } from '../components/actions/XWebIntentCard';
+import { AlarmPanel } from '../components/alarm/AlarmPanel';
+import { Toast, type ToastMessage, type ToastVariant } from '../components/common/Toast';
+import { AttachmentsGrid } from '../components/preview/AttachmentsGrid';
+import { PreviewEditor } from '../components/preview/PreviewEditor';
+import { UrlAttachmentBox } from '../components/preview/UrlAttachmentBox';
+import type { Post, PostStatus, UpsertAlarmPayload } from '../types/post';
 
 const STATUS_LABELS: Record<PostStatus, string> = {
   pending: 'Chờ đăng',
@@ -14,17 +20,25 @@ const STATUS_LABELS: Record<PostStatus, string> = {
 
 export function PostPreviewPage() {
   const { id } = useParams<{ id: string }>();
+  return <PostPreviewContent key={id} id={id} />;
+}
+
+function PostPreviewContent({ id }: { id?: string }) {
   const [post, setPost] = useState<Post | null>(null);
+  const [finalContent, setFinalContent] = useState('');
+  const [includeUrl, setIncludeUrl] = useState(false);
+  const [customUrl, setCustomUrl] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastMessage | null>(null);
 
-  const showToast = (message: string) => {
-    setToast(message);
-    window.setTimeout(() => {
-      setToast((current) => (current === message ? null : current));
-    }, 3000);
-  };
+  const showToast = useCallback((text: string, variant: ToastVariant = 'info') => {
+    setToast({ id: Date.now(), text, variant });
+  }, []);
+
+  const handleCloseToast = useCallback(() => {
+    setToast(null);
+  }, []);
 
   useEffect(() => {
     if (!id) return;
@@ -35,7 +49,12 @@ export function PostPreviewPage() {
     apiClient
       .getPost(id)
       .then((data) => {
-        if (!cancelled) setPost(data);
+        if (!cancelled) {
+          setPost(data);
+          setFinalContent(data.finalContent);
+          setIncludeUrl(data.includeUrl);
+          setCustomUrl(data.customUrl ?? '');
+        }
       })
       .catch((err: unknown) => {
         if (!cancelled) {
@@ -74,6 +93,65 @@ export function PostPreviewPage() {
 
   const attachments = Array.isArray(post.attachments) ? post.attachments : [];
 
+  const saveContent = async (value: string) => {
+    if (!id) return;
+    const updated = await apiClient.updatePost(id, { final_content: value });
+    setPost((current) => current ? { ...current, finalContent: updated.finalContent } : current);
+  };
+
+  const saveUrl = async (payload: { include_url: boolean; custom_url: string | null }) => {
+    if (!id) return;
+    const updated = await apiClient.updatePost(id, payload);
+    setPost((current) =>
+      current
+        ? { ...current, includeUrl: updated.includeUrl, customUrl: updated.customUrl }
+        : current,
+    );
+  };
+
+  const saveAlarm = async (payload: UpsertAlarmPayload) => {
+    if (!id) return;
+    const savedAlarm = await apiClient.upsertAlarm(id, payload);
+    setPost((current) => {
+      if (!current) return current;
+      let nextStatus = current.status;
+      if (savedAlarm.isEnabled && current.status === 'pending') {
+        nextStatus = 'scheduled';
+      } else if (!savedAlarm.isEnabled && current.status === 'scheduled') {
+        nextStatus = 'pending';
+      }
+      return {
+        ...current,
+        status: nextStatus,
+        alarm: savedAlarm,
+      };
+    });
+    showToast(
+      savedAlarm.isEnabled
+        ? `Đã bật báo thức lúc ${savedAlarm.alarmTime}.`
+        : 'Đã lưu và tắt báo thức.',
+      'success',
+    );
+  };
+
+  const updateStatus = async (nextStatus: 'posted' | 'ignored') => {
+    if (!id) return;
+    try {
+      const updated = await apiClient.updatePost(id, { status: nextStatus });
+      setPost(updated);
+      if (nextStatus === 'posted') {
+        showToast('Đã đánh dấu bài viết là Đã đăng (tự động tắt báo thức).', 'success');
+      } else {
+        showToast('Đã chuyển bài viết sang trạng thái Bỏ qua.', 'info');
+      }
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Không thể cập nhật trạng thái bài viết.';
+      showToast(message, 'error');
+      throw err;
+    }
+  };
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
@@ -92,101 +170,54 @@ export function PostPreviewPage() {
       </div>
 
       <div className="grid-two">
-        <section className="card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <div>
-            <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>Nội dung (final_content)</div>
-            <div
-              style={{
-                whiteSpace: 'pre-wrap',
-                background: 'var(--surface-muted)',
-                padding: 12,
-                borderRadius: 8,
-                fontSize: 14,
-              }}
-            >
-              {post.finalContent || post.rawContent || '(Không có nội dung văn bản)'}
-            </div>
-          </div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <PreviewEditor
+            value={finalContent}
+            rawContent={post.rawContent}
+            onChange={setFinalContent}
+            onSave={saveContent}
+          />
+          <UrlAttachmentBox
+            includeUrl={includeUrl}
+            customUrl={customUrl}
+            onChange={({ includeUrl: nextInclude, customUrl: nextUrl }) => {
+              setIncludeUrl(nextInclude);
+              setCustomUrl(nextUrl);
+            }}
+            onSave={saveUrl}
+          />
+          <AttachmentsGrid
+            attachments={attachments}
+            onNotify={(message, variant) => showToast(message, variant ?? 'info')}
+          />
+        </div>
 
-          {attachments.length > 0 && (
-            <div>
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  marginBottom: 8,
-                }}
-              >
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600 }}>
-                  <ImageIcon size={15} /> Đính kèm ({attachments.length})
-                </span>
-                <DownloadAllButton
-                  attachments={attachments}
-                  onComplete={({ succeeded, failed }) => {
-                    showToast(
-                      failed > 0
-                        ? `Đã tải ${succeeded}/${attachments.length} tệp (${failed} lỗi)`
-                        : `Đã tải xong ${succeeded} tệp đính kèm`,
-                    );
-                  }}
-                />
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: 10 }}>
-                {attachments.map((att, index) => (
-                  <div
-                    key={`${att.url}-${index}`}
-                    style={{
-                      border: '1px solid var(--border)',
-                      borderRadius: 8,
-                      overflow: 'hidden',
-                      background: 'var(--surface-muted)',
-                    }}
-                  >
-                    <img
-                      src={buildMediaProxyUrl(att.url)}
-                      alt={att.filename}
-                      style={{ width: '100%', height: 110, objectFit: 'cover', display: 'block' }}
-                      loading="lazy"
-                    />
-                    <div
-                      style={{
-                        padding: '6px 8px',
-                        fontSize: 12,
-                        color: 'var(--text-muted)',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                      }}
-                      title={att.filename}
-                    >
-                      {att.filename}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </section>
+        <div className="stack">
+          <XWebIntentCard
+            text={finalContent}
+            includeUrl={includeUrl}
+            customUrl={customUrl}
+            attachmentCount={attachments.length}
+            onOpened={() => showToast('Đã mở khung soạn thảo X trong tab mới.', 'info')}
+          />
 
-        <aside className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600, fontSize: 15 }}>
-            <AlarmClock size={16} /> Thông tin lịch hẹn & Thao tác
-          </div>
-          {post.alarm ? (
-            <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>
-              Giờ báo thức: <strong>{post.alarm.alarmTime}</strong> ({post.alarm.timezone}) —{' '}
-              {post.alarm.isEnabled ? 'Đang bật' : 'Đang tắt'}
-            </div>
-          ) : (
-            <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>Chưa thiết lập báo thức.</div>
-          )}
-          <div style={{ fontSize: 12, color: 'var(--text-muted)', borderTop: '1px solid var(--border)', paddingTop: 10 }}>
-            Khu vực Editor 280 ký tự, Checkbox URL, Copy Image, X Web Intent và Alarm UI sẽ được tích hợp ở các task Preview (MX-14 → MX-19).
-          </div>
-        </aside>
+          <AlarmPanel
+            alarm={post.alarm ?? null}
+            authorMezonId={post.authorMezonId}
+            authorName={post.authorName}
+            onSave={saveAlarm}
+            disabled={post.status === 'posted' || post.status === 'ignored'}
+          />
+
+          <PostStatusActions
+            status={post.status}
+            hasActiveAlarm={Boolean(post.alarm?.isEnabled)}
+            postedAt={post.postedAt}
+            onUpdateStatus={updateStatus}
+          />
+        </div>
       </div>
-      {toast && <div className="toast">{toast}</div>}
+      <Toast toast={toast} onClose={handleCloseToast} />
     </div>
   );
 }
