@@ -49,6 +49,9 @@ const envSchema = z.object({
   MEZON_PORT: z.string().regex(/^\d+$/, 'must be numeric').default('443'),
   MEZON_LISTEN_CHANNEL_IDS: mezonIdList.optional(),
   MEZON_COMMAND_PREFIX: z.string().default('!post'),
+  MEZON_LLM_BASE_URL: z.string().url('must be a valid URL').optional(),
+  MEZON_LLM_API_KEY: z.string().optional(),
+  MEZON_LLM_MODEL: z.string().optional(),
   LLM_BASE_URL: z.string().url('must be a valid URL').optional(),
   LLM_API_KEY: z.string().optional(),
   LLM_MODEL: z.string().optional(),
@@ -91,13 +94,28 @@ export function loadAppConfig(env: NodeJS.ProcessEnv): AppConfig {
   };
 }
 
+const DEFAULT_MEZON_LLM_BASE_URL = 'https://llm.mrdnd.dev';
+const DEFAULT_MEZON_LLM_MODEL = 'claude-haiku-5-5';
+
 function readLlmConfig(values: EnvValues): LlmConfig | null {
-  const { LLM_BASE_URL: baseUrl, LLM_API_KEY: apiKey, LLM_MODEL: model } = values;
+  const hasMezonKey = Boolean(values.MEZON_LLM_API_KEY);
+  const baseUrl =
+    values.MEZON_LLM_BASE_URL ??
+    values.LLM_BASE_URL ??
+    (hasMezonKey ? DEFAULT_MEZON_LLM_BASE_URL : undefined);
+  const apiKey = values.MEZON_LLM_API_KEY ?? values.LLM_API_KEY;
+  const model =
+    values.MEZON_LLM_MODEL ??
+    values.LLM_MODEL ??
+    (hasMezonKey ? DEFAULT_MEZON_LLM_MODEL : undefined);
+
   if (baseUrl && apiKey && model) {
     return { baseUrl: baseUrl.replace(/(?:\/v1)?\/*$/, ''), apiKey, model };
   }
   if (baseUrl || apiKey || model) {
-    throw new Error('LLM_BASE_URL, LLM_API_KEY, and LLM_MODEL must all be set or all left empty');
+    throw new Error(
+      'LLM_BASE_URL, LLM_API_KEY, and LLM_MODEL must all be set or all left empty',
+    );
   }
   return null;
 }

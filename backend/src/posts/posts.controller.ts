@@ -4,14 +4,17 @@ import {
   Controller,
   Get,
   HttpCode,
+  Optional,
   Param,
   ParseUUIDPipe,
   Patch,
   Post,
   Query,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { PostStatus } from '@prisma/client';
 import { z } from 'zod';
+import { LlmService } from './llm.service';
 import { PostsService } from './posts.service';
 
 const emptyToUndefined = (value: unknown): unknown => {
@@ -87,9 +90,18 @@ const bulkDeleteQueueSchema = z
     message: 'Cần cung cấp danh sách ids hoặc all=true (không truyền đồng thời cả hai)',
   });
 
+const summarizePostSchema = z.object({
+  content: z.string().max(10_000).optional(),
+  previous_summary: z.string().max(5_000).optional(),
+  feedback: z.string().trim().max(1_000).optional(),
+});
+
 @Controller('api/posts')
 export class PostsController {
-  constructor(private readonly postsService: PostsService) {}
+  constructor(
+    private readonly postsService: PostsService,
+    @Optional() private readonly llmService?: LlmService,
+  ) {}
 
   @Get()
   async list(@Query() rawQuery: Record<string, unknown>) {
@@ -132,5 +144,27 @@ export class PostsController {
     }
 
     return this.postsService.updatePost(id, parsed.data);
+  }
+
+  @Post(':id/summarize')
+  @HttpCode(200)
+  async summarize(@Param('id', new ParseUUIDPipe()) id: string, @Body() rawBody: unknown) {
+    if (!this.llmService) {
+      throw new ServiceUnavailableException('Dịch vụ AI tóm tắt chưa sẵn sàng.');
+    }
+    const parsed = summarizePostSchema.safeParse(rawBody ?? {});
+    if (!parsed.success) {
+      throw new BadRequestException(parsed.error.flatten());
+    }
+
+    const post = await this.postsService.getPostById(id);
+    const sourceText =
+      parsed.data.content?.trim() || post.rawContent?.trim() || post.finalContent?.trim() || '';
+
+    return this.llmService.summarizePost({
+      sourceText,
+      previousSummary: parsed.data.previous_summary,
+      feedback: parsed.data.feedback,
+    });
   }
 }
