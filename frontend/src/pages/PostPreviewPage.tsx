@@ -1,8 +1,8 @@
-import { AlertTriangle, AlarmClock, ArrowLeft, Image as ImageIcon } from 'lucide-react';
+import { AlertTriangle, AlarmClock, ArrowLeft } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { apiClient, buildMediaProxyUrl } from '../api/client';
-import { DownloadAllButton } from '../components/DownloadAllButton';
+import { apiClient } from '../api/client';
+import { AttachmentsGrid } from '../components/preview/AttachmentsGrid';
 import { PreviewEditor } from '../components/preview/PreviewEditor';
 import { UrlAttachmentBox } from '../components/preview/UrlAttachmentBox';
 import type { Post, PostStatus } from '../types/post';
@@ -138,65 +138,10 @@ function PostPreviewContent({ id }: { id?: string }) {
             }}
             onSave={saveUrl}
           />
-          {attachments.length > 0 && (
-            <section className="card">
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  marginBottom: 8,
-                }}
-              >
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600 }}>
-                  <ImageIcon size={15} /> Đính kèm ({attachments.length})
-                </span>
-                <DownloadAllButton
-                  attachments={attachments}
-                  onComplete={({ succeeded, failed }) => {
-                    showToast(
-                      failed > 0
-                        ? `Đã tải ${succeeded}/${attachments.length} tệp (${failed} lỗi)`
-                        : `Đã tải xong ${succeeded} tệp đính kèm`,
-                    );
-                  }}
-                />
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: 10 }}>
-                {attachments.map((att, index) => (
-                  <div
-                    key={`${att.url}-${index}`}
-                    style={{
-                      border: '1px solid var(--border)',
-                      borderRadius: 8,
-                      overflow: 'hidden',
-                      background: 'var(--surface-muted)',
-                    }}
-                  >
-                    <img
-                      src={buildMediaProxyUrl(att.url)}
-                      alt={att.filename}
-                      style={{ width: '100%', height: 110, objectFit: 'cover', display: 'block' }}
-                      loading="lazy"
-                    />
-                    <div
-                      style={{
-                        padding: '6px 8px',
-                        fontSize: 12,
-                        color: 'var(--text-muted)',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                      }}
-                      title={att.filename}
-                    >
-                      {att.filename}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
+          <AttachmentsGrid
+            attachments={attachments}
+            onNotify={(message) => showToast(message)}
+          />
         </div>
 
         <aside className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
