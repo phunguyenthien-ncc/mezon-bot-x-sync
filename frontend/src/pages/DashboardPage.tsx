@@ -215,9 +215,9 @@ export function DashboardPage() {
       const payload =
         confirmMode === 'all'
           ? {
-            all: true,
-            status: isQueueStatusFilter(statusFilter) ? statusFilter : undefined,
-          }
+              all: true,
+              status: isQueueStatusFilter(statusFilter) ? statusFilter : undefined,
+            }
           : { ids: selectedIds };
 
       const result = await apiClient.bulkDeleteQueuePosts(payload);
@@ -475,8 +475,9 @@ export function DashboardPage() {
                   <th className="col-status">
                     <button
                       type="button"
-                      className={`sheet-sort-btn${sortBy === 'priority' || sortBy === 'priority_oldest' ? ' active' : ''
-                        }`}
+                      className={`sheet-sort-btn${
+                        sortBy === 'priority' || sortBy === 'priority_oldest' ? ' active' : ''
+                      }`}
                       onClick={() => toggleColumnSort('status')}
                       title="Sắp xếp ưu tiên theo trạng thái chờ đăng"
                     >
@@ -494,8 +495,9 @@ export function DashboardPage() {
                   <th className="col-author">
                     <button
                       type="button"
-                      className={`sheet-sort-btn${sortBy === 'author_asc' || sortBy === 'author_desc' ? ' active' : ''
-                        }`}
+                      className={`sheet-sort-btn${
+                        sortBy === 'author_asc' || sortBy === 'author_desc' ? ' active' : ''
+                      }`}
                       onClick={() => toggleColumnSort('author')}
                       title="Sắp xếp theo tên tác giả"
                     >
@@ -514,8 +516,9 @@ export function DashboardPage() {
                   <th className="col-time">
                     <button
                       type="button"
-                      className={`sheet-sort-btn${sortBy === 'newest' || sortBy === 'oldest' ? ' active' : ''
-                        }`}
+                      className={`sheet-sort-btn${
+                        sortBy === 'newest' || sortBy === 'oldest' ? ' active' : ''
+                      }`}
                       onClick={() => toggleColumnSort('time')}
                       title="Sắp xếp theo thời gian tạo"
                     >
@@ -612,22 +615,22 @@ export function DashboardPage() {
                           </p>
                           {((post.includeUrl && post.customUrl) ||
                             (post.isDuplicate && post.duplicateOf)) && (
-                              <div className="sheet-content-tags">
-                                {post.includeUrl && post.customUrl && (
-                                  <span
-                                    className="sheet-mini-tag sheet-mini-tag-url"
-                                    title={post.customUrl}
-                                  >
-                                    <Link2 size={11} /> Kèm URL
-                                  </span>
-                                )}
-                                {post.isDuplicate && post.duplicateOf && (
-                                  <span className="sheet-mini-tag sheet-mini-tag-dup">
-                                    Trùng bài của {post.duplicateOf.authorName}
-                                  </span>
-                                )}
-                              </div>
-                            )}
+                            <div className="sheet-content-tags">
+                              {post.includeUrl && post.customUrl && (
+                                <span
+                                  className="sheet-mini-tag sheet-mini-tag-url"
+                                  title={post.customUrl}
+                                >
+                                  <Link2 size={11} /> Kèm URL
+                                </span>
+                              )}
+                              {post.isDuplicate && post.duplicateOf && (
+                                <span className="sheet-mini-tag sheet-mini-tag-dup">
+                                  Trùng bài của {post.duplicateOf.authorName}
+                                </span>
+                              )}
+                            </div>
+                          )}
                         </div>
                       </td>
 
@@ -776,8 +779,9 @@ export function DashboardPage() {
             </h2>
             <p style={{ margin: '0 0 18px', fontSize: 14, color: 'var(--text-muted)' }}>
               {confirmMode === 'all'
-                ? `Bạn có chắc chắn muốn xóa tất cả bài viết đang chờ đăng${isQueueStatusFilter(statusFilter) ? ` (${STATUS_LABELS[statusFilter]})` : ''
-                }? Hành động này không thể hoàn tác.`
+                ? `Bạn có chắc chắn muốn xóa tất cả bài viết đang chờ đăng${
+                    isQueueStatusFilter(statusFilter) ? ` (${STATUS_LABELS[statusFilter]})` : ''
+                  }? Hành động này không thể hoàn tác.`
                 : `Bạn có chắc chắn muốn xóa ${selectedIds.length} bài viết đã chọn? Hành động này không thể hoàn tác.`}
             </p>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
