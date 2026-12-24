@@ -1,4 +1,5 @@
 import { AlertTriangle } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import type { PostStatus } from '../../types/post';
 import { STATUS_LABELS } from '../../utils/format';
 
@@ -21,16 +22,46 @@ export function DuplicateBadge({ title }: { title?: string }) {
 }
 
 const AVATAR_TONES = [
-  { bg: 'rgba(99, 102, 241, 0.14)', fg: '#4f46e5' },
-  { bg: 'rgba(14, 165, 233, 0.14)', fg: '#0284c7' },
-  { bg: 'rgba(16, 185, 129, 0.14)', fg: '#059669' },
-  { bg: 'rgba(245, 158, 11, 0.14)', fg: '#b45309' },
-  { bg: 'rgba(244, 63, 94, 0.13)', fg: '#be123c' },
-  { bg: 'rgba(139, 92, 246, 0.14)', fg: '#6d28d9' },
+  { bg: '#f0f9ff', fg: '#0e6bb5' },
+  { bg: '#f0fdf4', fg: '#15803d' },
+  { bg: '#fff7ed', fg: '#c2410c' },
+  { bg: '#f5f3ff', fg: '#6d28d9' },
+  { bg: '#ecfeff', fg: '#0e7490' },
+  { bg: '#fdf2f8', fg: '#be185d' },
 ];
 
-export function AuthorAvatar({ name, size = 32 }: { name: string; size?: number }) {
+export function AuthorAvatar({
+  name,
+  size = 32,
+  avatarUrl,
+}: {
+  name: string;
+  size?: number;
+  avatarUrl?: string | null;
+}) {
+  const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [avatarUrl]);
+
   const clean = (name || 'User').trim();
+  const trimmedUrl = avatarUrl?.trim() || '';
+
+  if (trimmedUrl && !imgFailed) {
+    return (
+      <img
+        src={trimmedUrl}
+        alt={clean}
+        className="author-avatar author-avatar-img"
+        style={{ width: size, height: size }}
+        referrerPolicy="no-referrer"
+        loading="lazy"
+        onError={() => setImgFailed(true)}
+      />
+    );
+  }
+
   let hash = 0;
   for (let i = 0; i < clean.length; i += 1) {
     hash = (hash * 31 + clean.charCodeAt(i)) >>> 0;

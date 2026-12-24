@@ -13,6 +13,7 @@ import { buildMediaProxyUrl } from '../../api/client';
 import type { Post } from '../../types/post';
 import { formatAlarmSchedule, formatDateTime } from '../../utils/format';
 import { isImageAttachment } from '../../utils/imageClipboard';
+import { countPostCharacters, X_MAX_CHAR_COUNT } from '../../utils/xWebIntent';
 import { AuthorAvatar, DuplicateBadge, StatusBadge } from '../ui/StatusBadge';
 
 export interface PostCardProps {
@@ -146,10 +147,12 @@ export function PostListItem({
   const images = attachments.filter(isImageAttachment);
   const excerpt = (post.finalContent || post.rawContent || '').trim();
   const hasActiveAlarm = Boolean(post.alarm?.isEnabled);
+  const charCount = countPostCharacters(excerpt);
+  const isOverLimit = charCount > X_MAX_CHAR_COUNT;
 
   return (
     <article
-      className={`post-list-item${selected ? ' selected' : ''}`}
+      className={`post-list-item status-${post.status}${selected ? ' selected' : ''}`}
       onClick={() => onOpen(post.id)}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
@@ -161,24 +164,29 @@ export function PostListItem({
       role="button"
     >
       <div className="post-item-left">
-        {selectable && (
-          <input
-            type="checkbox"
-            aria-label={`Chọn bài viết của ${post.authorName}`}
-            checked={selected}
-            onClick={(e) => e.stopPropagation()}
-            onKeyDown={(e) => e.stopPropagation()}
-            onChange={() => onToggleSelect(post.id)}
-            style={{ width: 16, height: 16, accentColor: 'var(--accent)', cursor: 'pointer' }}
-          />
-        )}
-        <AuthorAvatar name={post.authorName} size={32} />
+        <span className="checkbox-slot">
+          {selectable && (
+            <input
+              type="checkbox"
+              aria-label={`Chọn bài viết của ${post.authorName}`}
+              checked={selected}
+              onClick={(e) => e.stopPropagation()}
+              onKeyDown={(e) => e.stopPropagation()}
+              onChange={() => onToggleSelect(post.id)}
+              style={{ width: 15, height: 15, accentColor: 'var(--accent)', cursor: 'pointer', margin: 0 }}
+            />
+          )}
+        </span>
       </div>
 
       <div className="post-item-center">
-        <div className="post-item-top">
-          <span className="post-author-name">{post.authorName}</span>
+        <p className="post-headline">
+          {excerpt || <em className="text-muted">(Bài viết chỉ có tệp đính kèm)</em>}
+        </p>
+
+        <div className="post-meta-inline">
           <StatusBadge status={post.status} />
+
           {post.isDuplicate && (
             <DuplicateBadge
               title={
@@ -188,64 +196,107 @@ export function PostListItem({
               }
             />
           )}
+
+          <span className="meta-author-chip">
+            <AuthorAvatar name={post.authorName} avatarUrl={post.authorAvatarUrl} size={20} />
+            <span>{post.authorName}</span>
+          </span>
+
           <span className="post-time">· {formatDateTime(post.createdAt)}</span>
+
+          {excerpt && (
+            <span
+              className={`meta-chip${isOverLimit ? ' text-danger' : ''}`}
+              style={{ fontVariantNumeric: 'tabular-nums', fontWeight: isOverLimit ? 600 : 400 }}
+              title={`Độ dài bài viết: ${charCount}/${X_MAX_CHAR_COUNT} ký tự`}
+            >
+              · {charCount}/{X_MAX_CHAR_COUNT}
+            </span>
+          )}
+
+          {attachments.length > 0 && (
+            <span className="meta-chip">
+              <ImageIcon size={12} />
+              {attachments.length} ảnh
+            </span>
+          )}
+
+          {post.alarm && (
+            <span
+              className="meta-chip"
+              style={{
+                color: hasActiveAlarm ? 'var(--accent)' : undefined,
+                fontWeight: hasActiveAlarm ? 600 : 400,
+              }}
+            >
+              <AlarmClock size={12} />
+              {formatAlarmSchedule(post.alarm)}
+              {!hasActiveAlarm ? ' (tắt)' : ''}
+            </span>
+          )}
+
+          {post.includeUrl && post.customUrl && (
+            <span className="meta-chip" style={{ color: 'var(--accent)' }}>
+              <Link2 size={12} /> URL
+            </span>
+          )}
         </div>
-
-        <p className="post-excerpt">
-          {excerpt || <em className="text-muted">(Bài viết chỉ có tệp đính kèm)</em>}
-        </p>
-
-        {(attachments.length > 0 || post.alarm || (post.includeUrl && post.customUrl)) && (
-          <div className="post-meta-inline">
-            {attachments.length > 0 && (
-              <span className="meta-chip">
-                <ImageIcon size={13} />
-                {attachments.length} tệp đính kèm
-              </span>
-            )}
-
-            {post.alarm && (
-              <span
-                className="meta-chip"
-                style={{
-                  color: hasActiveAlarm ? 'var(--accent)' : undefined,
-                  fontWeight: hasActiveAlarm ? 600 : 400,
-                }}
-              >
-                <AlarmClock size={13} />
-                {formatAlarmSchedule(post.alarm)}
-                {!hasActiveAlarm ? ' (tắt)' : ''}
-              </span>
-            )}
-
-            {post.includeUrl && post.customUrl && (
-              <span className="meta-chip" style={{ color: 'var(--accent)' }}>
-                <Link2 size={13} /> Kèm URL
-              </span>
-            )}
-          </div>
-        )}
       </div>
 
       <div className="post-item-right">
         {images.length > 0 && (
-          <div className="thumb-stack" aria-hidden="true">
+          <div className="thumb-landscape" aria-hidden="true">
             <img
               src={buildMediaProxyUrl(images[0].url)}
               alt=""
-              className="thumb-stack-item"
+              className="thumb-landscape-img"
               loading="lazy"
             />
-            {images.length > 1 && <span className="thumb-stack-more">+{images.length - 1}</span>}
+            {images.length > 1 && <span className="thumb-landscape-more">+{images.length - 1}</span>}
           </div>
         )}
 
-        <PostActionMenu
-          post={post}
-          onOpen={onOpen}
-          onQuickStatus={onQuickStatus}
-          onCopyText={onCopyText}
-        />
+        <div className="post-quick-actions" onClick={(e) => e.stopPropagation()}>
+          {excerpt && (
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost btn-icon post-quick-icon"
+              onClick={() => onCopyText(excerpt)}
+              title="Sao chép nội dung"
+              aria-label="Sao chép nội dung"
+            >
+              <Copy size={14} />
+            </button>
+          )}
+
+          {post.status !== 'posted' && (
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost btn-icon post-quick-icon post-quick-check"
+              onClick={() => onQuickStatus(post.id, 'posted')}
+              title="Đánh dấu đã đăng lên X"
+              aria-label="Đánh dấu đã đăng lên X"
+            >
+              <CheckCircle2 size={14} />
+            </button>
+          )}
+
+          <button
+            type="button"
+            className="btn btn-sm post-open-pill"
+            onClick={() => onOpen(post.id)}
+          >
+            <span>{post.status === 'posted' ? 'Xem' : 'Biên tập'}</span>
+            <ArrowUpRight size={13} />
+          </button>
+
+          <PostActionMenu
+            post={post}
+            onOpen={onOpen}
+            onQuickStatus={onQuickStatus}
+            onCopyText={onCopyText}
+          />
+        </div>
       </div>
     </article>
   );
@@ -299,7 +350,7 @@ export function PostGridItem({
                 style={{ width: 15, height: 15, accentColor: 'var(--accent)', cursor: 'pointer' }}
               />
             )}
-            <AuthorAvatar name={post.authorName} size={26} />
+            <AuthorAvatar name={post.authorName} avatarUrl={post.authorAvatarUrl} size={26} />
             <span className="post-author-name" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               {post.authorName}
             </span>

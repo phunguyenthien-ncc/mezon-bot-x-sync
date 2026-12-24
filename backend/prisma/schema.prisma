@@ -18,8 +18,9 @@ model Post {
   id             String     @id @default(uuid()) @db.Uuid
   mezonMessageId String     @unique @map("mezon_message_id")
   mezonChannelId String     @map("mezon_channel_id")
-  authorMezonId  String     @map("author_mezon_id")
-  authorName     String     @map("author_name")
+  authorMezonId   String     @map("author_mezon_id")
+  authorName      String     @map("author_name")
+  authorAvatarUrl String?    @map("author_avatar_url") @db.Text
   rawContent     String     @map("raw_content") @db.Text
   finalContent   String     @map("final_content") @db.Text
   contentHash    String     @map("content_hash") @db.VarChar(64)
@@ -65,6 +66,7 @@ model MezonContact {
   id          String   @id @default(uuid()) @db.Uuid
   username    String
   mezonUserId String   @unique @map("mezon_user_id")
+  avatarUrl   String?  @map("avatar_url") @db.Text
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz()
 
   fixedAlarms FixedAlarm[]
