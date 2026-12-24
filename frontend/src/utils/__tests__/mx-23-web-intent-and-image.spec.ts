@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { buildMediaProxyUrl } from '../../api/posts';
+import { buildMediaProxyUrl } from '../../api/client';
 import { copyImageToClipboard, isImageAttachment } from '../imageClipboard';
 import { buildXWebIntentUrl, openXWebIntent, X_WEB_INTENT_BASE_URL } from '../xWebIntent';
 

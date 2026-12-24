@@ -1,5 +1,5 @@
 import { AlertTriangle, Check, Loader2, RotateCcw, Save } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useDraftSave } from './useDraftSave';
 
 export const X_MAX_CHAR_COUNT = 280;
 
@@ -22,90 +22,19 @@ export function PreviewEditor({
   onSave,
   disabled = false,
 }: PreviewEditorProps) {
-  const [saveState, setSaveState] = useState<'idle' | 'dirty' | 'saving' | 'saved' | 'error'>(
-    'idle',
-  );
-  const [saveError, setSaveError] = useState<string | null>(null);
+  const { saveState, saveError, schedule, flush } = useDraftSave(onSave, 650);
 
-  const lastSavedRef = useRef<string>(value);
-  const latestValueRef = useRef<string>(value);
-  const onSaveRef = useRef(onSave);
-  const saveSeqRef = useRef(0);
-  const debounceRef = useRef<number | null>(null);
-
-  latestValueRef.current = value;
-  onSaveRef.current = onSave;
-
-  useEffect(() => {
-    if (value === lastSavedRef.current) {
-      return;
-    }
-
-    setSaveState('dirty');
-    setSaveError(null);
-
-    if (debounceRef.current !== null) {
-      window.clearTimeout(debounceRef.current);
-    }
-
-    const valueSnapshot = value;
-    debounceRef.current = window.setTimeout(async () => {
-      const seq = ++saveSeqRef.current;
-      try {
-        setSaveState('saving');
-        await onSaveRef.current(valueSnapshot);
-        lastSavedRef.current = valueSnapshot;
-        if (seq === saveSeqRef.current && latestValueRef.current === valueSnapshot) {
-          setSaveState('saved');
-        }
-      } catch (err) {
-        if (seq === saveSeqRef.current) {
-          setSaveState('error');
-          setSaveError(err instanceof Error ? err.message : 'Không thể lưu nội dung');
-        }
-      }
-    }, 650);
-
-    return () => {
-      if (debounceRef.current !== null) {
-        window.clearTimeout(debounceRef.current);
-      }
-    };
-  }, [value]);
+  const edit = (next: string) => {
+    onChange(next);
+    schedule(next);
+  };
 
   const charCount = countPostCharacters(value);
   const isOverLimit = charCount > X_MAX_CHAR_COUNT;
   const remaining = X_MAX_CHAR_COUNT - charCount;
 
-  const handleManualSave = async () => {
-    if (debounceRef.current !== null) {
-      window.clearTimeout(debounceRef.current);
-      debounceRef.current = null;
-    }
-    const valueSnapshot = value;
-    const seq = ++saveSeqRef.current;
-    try {
-      setSaveState('saving');
-      setSaveError(null);
-      await onSaveRef.current(valueSnapshot);
-      lastSavedRef.current = valueSnapshot;
-      if (seq === saveSeqRef.current && latestValueRef.current === valueSnapshot) {
-        setSaveState('saved');
-      }
-    } catch (err) {
-      if (seq === saveSeqRef.current) {
-        setSaveState('error');
-        setSaveError(err instanceof Error ? err.message : 'Không thể lưu nội dung');
-      }
-    }
-  };
-
-  const handleResetToRaw = () => {
-    onChange(rawContent);
-  };
-
   return (
-    <section className="card">
+    <section className="card compose-card">
       <div className="section-header">
         <div>
           <h2 className="section-title">Nội dung đăng lên X</h2>
@@ -118,7 +47,7 @@ export function PreviewEditor({
           <button
             type="button"
             className="btn btn-sm"
-            onClick={handleResetToRaw}
+            onClick={() => edit(rawContent)}
             disabled={disabled || value === rawContent}
             title="Khôi phục nội dung gốc từ Mezon"
           >
@@ -128,8 +57,8 @@ export function PreviewEditor({
           <button
             type="button"
             className="btn btn-sm btn-primary"
-            onClick={handleManualSave}
-            disabled={disabled || saveState === 'saving' || value === lastSavedRef.current}
+            onClick={flush}
+            disabled={disabled || (saveState !== 'dirty' && saveState !== 'error')}
           >
             {saveState === 'saving' ? (
               <Loader2 size={14} className="spin" />
@@ -145,7 +74,7 @@ export function PreviewEditor({
         className={`textarea editor-textarea ${isOverLimit ? 'textarea-error' : ''}`}
         rows={8}
         value={value}
-        onChange={(e) => onChange(e.target.value)}
+        onChange={(e) => edit(e.target.value)}
         placeholder="Nhập hoặc dán nội dung sẽ đăng lên X..."
         disabled={disabled}
         aria-label="Nội dung bài đăng X"

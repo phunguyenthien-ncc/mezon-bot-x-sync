@@ -1,7 +1,12 @@
 import { AlarmClock, Bell, BellOff, Check, Loader2, Save, UserCheck } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { getKnownMezonUsers, type MezonUserOption } from '../../api/posts';
+import { apiClient } from '../../api/client';
 import type { PostAlarm, UpsertAlarmPayload } from '../../types/post';
+
+interface MezonUserOption {
+  id: string;
+  name: string;
+}
 
 const CUSTOM_USER_OPTION = '__custom__';
 
@@ -69,11 +74,25 @@ export function AlarmPanel({
 
   useEffect(() => {
     let cancelled = false;
-    getKnownMezonUsers().then((users) => {
-      if (!cancelled) {
-        setKnownUsers(users);
-      }
-    });
+    apiClient
+      .listPosts({ limit: 100 })
+      .then((res) => {
+        if (cancelled) return;
+        const byId = new Map<string, string>();
+        for (const item of res.items ?? []) {
+          if (item.authorMezonId && !byId.has(item.authorMezonId)) {
+            byId.set(item.authorMezonId, item.authorName || item.authorMezonId);
+          }
+        }
+        setKnownUsers(
+          Array.from(byId.entries())
+            .map(([id, name]) => ({ id, name }))
+            .sort((a, b) => a.name.localeCompare(b.name, 'vi')),
+        );
+      })
+      .catch(() => {
+        // Fallback to post author only
+      });
     return () => {
       cancelled = true;
     };
@@ -100,12 +119,6 @@ export function AlarmPanel({
       }
     };
   }, []);
-
-  useEffect(() => {
-    if (disabled) {
-      setIsEnabled(false);
-    }
-  }, [disabled]);
 
   useEffect(() => {
     if (!alarm) {
