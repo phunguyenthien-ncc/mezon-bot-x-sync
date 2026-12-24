@@ -58,11 +58,18 @@ export function ScheduleSettingsPage() {
   const [alarmNote, setAlarmNote] = useState('');
   const [savingAlarm, setSavingAlarm] = useState(false);
 
-  // Bulk assign & test DM
+  // Bulk assign & test DM & delete confirm modal
   const [selectedAlarmIds, setSelectedAlarmIds] = useState<string[]>([]);
   const [bulkAssignContactId, setBulkAssignContactId] = useState<string>('');
   const [bulkAssigning, setBulkAssigning] = useState(false);
   const [testingDmId, setTestingDmId] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<
+    | { type: 'contact'; contact: MezonContact }
+    | { type: 'alarm'; alarm: FixedAlarm }
+    | { type: 'bulk-alarms'; count: number }
+    | null
+  >(null);
+  const [deletingModal, setDeletingModal] = useState(false);
 
   const showToast = useCallback((text: string, variant: ToastVariant = 'info') => {
     setToast({ id: Date.now(), text, variant });
@@ -105,7 +112,14 @@ export function ScheduleSettingsPage() {
     const username = contactUsername.trim();
     const mezonUserId = contactUserId.trim();
     if (!username || !mezonUserId) {
-      showToast('Vui lòng nhập đầy đủ Username và Mezon User ID.', 'error');
+      showToast('Vui lòng nhập đầy đủ Tên nhân sự và Mã tài khoản Mezon.', 'error');
+      return;
+    }
+    if (!/^\d{15,20}$/.test(mezonUserId)) {
+      showToast(
+        'Mã tài khoản Mezon phải là dãy số 15–20 chữ số (vd: 1942867974385831936).',
+        'error',
+      );
       return;
     }
 
@@ -131,14 +145,35 @@ export function ScheduleSettingsPage() {
     }
   };
 
-  const handleDeleteContact = async (contact: MezonContact) => {
+  const handleConfirmDelete = async () => {
+    if (!confirmDelete) return;
+    setDeletingModal(true);
     try {
-      await apiClient.deleteContact(contact.id);
-      setContacts((prev) => prev.filter((c) => c.id !== contact.id));
-      setSelectedContactIds((prev) => prev.filter((id) => id !== contact.id));
-      showToast(`Đã xóa @${contact.username} khỏi danh sách nhân sự`, 'info');
+      if (confirmDelete.type === 'contact') {
+        const contact = confirmDelete.contact;
+        await apiClient.deleteContact(contact.id);
+        setContacts((prev) => prev.filter((c) => c.id !== contact.id));
+        setSelectedContactIds((prev) => prev.filter((id) => id !== contact.id));
+        showToast(`Đã xóa @${contact.username} khỏi danh sách nhân sự`, 'info');
+      } else if (confirmDelete.type === 'alarm') {
+        const alarm = confirmDelete.alarm;
+        await apiClient.deleteFixedAlarm(alarm.id);
+        setFixedAlarms((prev) => prev.filter((a) => a.id !== alarm.id));
+        setSelectedAlarmIds((prev) => prev.filter((id) => id !== alarm.id));
+        showToast(`Đã xóa lịch nhắc lúc ${alarm.alarmTime}`, 'info');
+      } else if (confirmDelete.type === 'bulk-alarms') {
+        const idsToDelete = [...selectedAlarmIds];
+        await Promise.all(idsToDelete.map((id) => apiClient.deleteFixedAlarm(id)));
+        const deletedSet = new Set(idsToDelete);
+        setFixedAlarms((prev) => prev.filter((a) => !deletedSet.has(a.id)));
+        setSelectedAlarmIds([]);
+        showToast(`Đã xóa ${idsToDelete.length} lịch nhắc`, 'info');
+      }
+      setConfirmDelete(null);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Không thể xóa người nhận', 'error');
+      showToast(err instanceof Error ? err.message : 'Xóa thất bại', 'error');
+    } finally {
+      setDeletingModal(false);
     }
   };
 
@@ -266,17 +301,6 @@ export function ScheduleSettingsPage() {
     }
   };
 
-  const handleDeleteFixedAlarm = async (alarm: FixedAlarm) => {
-    try {
-      await apiClient.deleteFixedAlarm(alarm.id);
-      setFixedAlarms((prev) => prev.filter((a) => a.id !== alarm.id));
-      setSelectedAlarmIds((prev) => prev.filter((id) => id !== alarm.id));
-      showToast(`Đã xóa khung giờ ${alarm.alarmTime}`, 'info');
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Không thể xóa khung giờ', 'error');
-    }
-  };
-
   const handleTestDm = async (alarm: FixedAlarm) => {
     setTestingDmId(alarm.id);
     try {
@@ -343,23 +367,6 @@ export function ScheduleSettingsPage() {
       showToast(`Đã phân công @${contact.username} cho ${res.updatedCount} lịch nhắc`, 'success');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Phân công hàng loạt thất bại', 'error');
-    } finally {
-      setBulkAssigning(false);
-    }
-  };
-
-  const handleBulkDeleteAlarms = async () => {
-    if (selectedAlarmIds.length === 0) return;
-    setBulkAssigning(true);
-    try {
-      await Promise.all(selectedAlarmIds.map((id) => apiClient.deleteFixedAlarm(id)));
-      const deletedCount = selectedAlarmIds.length;
-      const deletedSet = new Set(selectedAlarmIds);
-      setFixedAlarms((prev) => prev.filter((a) => !deletedSet.has(a.id)));
-      setSelectedAlarmIds([]);
-      showToast(`Đã xóa ${deletedCount} khung giờ báo thức`, 'info');
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Xóa hàng loạt thất bại', 'error');
     } finally {
       setBulkAssigning(false);
     }
@@ -498,8 +505,8 @@ export function ScheduleSettingsPage() {
                       type="button"
                       className="btn btn-danger"
                       style={{ padding: '5px 8px', fontSize: 12 }}
-                      onClick={() => void handleDeleteContact(contact)}
-                      title="Xóa khỏi danh bạ"
+                      onClick={() => setConfirmDelete({ type: 'contact', contact })}
+                      title="Xóa nhân sự"
                     >
                       <Trash2 size={13} />
                     </button>
@@ -806,7 +813,9 @@ export function ScheduleSettingsPage() {
                   type="button"
                   className="btn btn-danger"
                   style={{ padding: '6px 12px', fontSize: 13 }}
-                  onClick={() => void handleBulkDeleteAlarms()}
+                  onClick={() =>
+                    setConfirmDelete({ type: 'bulk-alarms', count: selectedAlarmIds.length })
+                  }
                   disabled={bulkAssigning}
                 >
                   <Trash2 size={13} /> Xóa các lịch đã chọn
@@ -907,8 +916,8 @@ export function ScheduleSettingsPage() {
                             type="button"
                             className="btn btn-danger"
                             style={{ padding: '6px 10px', fontSize: 12 }}
-                            onClick={() => void handleDeleteFixedAlarm(alarm)}
-                            title="Xóa khung giờ"
+                            onClick={() => setConfirmDelete({ type: 'alarm', alarm })}
+                            title="Xóa lịch nhắc"
                           >
                             <Trash2 size={14} />
                           </button>
@@ -972,6 +981,53 @@ export function ScheduleSettingsPage() {
           </section>
         </div>
       </div>
+
+      {confirmDelete && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="settings-delete-title"
+          onClick={() => {
+            if (!deletingModal) setConfirmDelete(null);
+          }}
+        >
+          <div className="modal-dialog" onClick={(event) => event.stopPropagation()}>
+            <h2 id="settings-delete-title" style={{ margin: '0 0 8px', fontSize: 18 }}>
+              {confirmDelete.type === 'contact'
+                ? 'Xác nhận xóa nhân sự'
+                : confirmDelete.type === 'alarm'
+                  ? 'Xác nhận xóa lịch nhắc'
+                  : 'Xác nhận xóa hàng loạt lịch nhắc'}
+            </h2>
+            <p style={{ margin: '0 0 18px', fontSize: 14, color: 'var(--text-muted)' }}>
+              {confirmDelete.type === 'contact'
+                ? `Bạn có chắc chắn muốn xóa nhân sự @${confirmDelete.contact.username} khỏi danh sách?`
+                : confirmDelete.type === 'alarm'
+                  ? `Bạn có chắc chắn muốn xóa lịch nhắc lúc ${confirmDelete.alarm.alarmTime} của @${confirmDelete.alarm.targetUsername}?`
+                  : `Bạn có chắc chắn muốn xóa ${confirmDelete.count} lịch nhắc đã chọn? Hành động này không thể hoàn tác.`}
+            </p>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => setConfirmDelete(null)}
+                disabled={deletingModal}
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger"
+                onClick={() => void handleConfirmDelete()}
+                disabled={deletingModal}
+              >
+                <Trash2 size={14} /> {deletingModal ? 'Đang xóa...' : 'Xác nhận xóa'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <Toast toast={toast} onClose={() => setToast(null)} />
     </div>

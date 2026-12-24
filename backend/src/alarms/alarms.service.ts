@@ -163,7 +163,7 @@ export class AlarmsService {
     const repeatDays = [...new Set(input.repeat_days ?? [])].sort((a, b) => a - b);
     let targetMezonUserId = input.target_mezon_user_id.trim();
     let targetUsername = input.target_username.trim();
-    let contactId: string | null = input.contact_id ?? null;
+    const contactId: string | null = input.contact_id ?? null;
 
     if (contactId) {
       const contact = await this.prisma.mezonContact.findUnique({ where: { id: contactId } });
@@ -298,7 +298,7 @@ export class AlarmsService {
   async bulkAssignFixedAlarms(input: BulkAssignFixedAlarmsInput) {
     let targetMezonUserId = input.target_mezon_user_id.trim();
     let targetUsername = input.target_username.trim();
-    let contactId: string | null = input.contact_id ?? null;
+    const contactId: string | null = input.contact_id ?? null;
 
     if (contactId) {
       const contact = await this.prisma.mezonContact.findUnique({ where: { id: contactId } });

@@ -20,12 +20,17 @@ const alarmTimeSchema = z
 
 const repeatDaysSchema = z.array(z.number().int().min(0).max(6)).max(7);
 
+const mezonUserIdSchema = z
+  .string()
+  .trim()
+  .regex(/^\d{15,20}$/, 'target_mezon_user_id phải là dãy số 15–20 chữ số');
+
 const createFixedAlarmSchema = z.object({
   alarm_time: alarmTimeSchema,
   repeat_days: repeatDaysSchema.optional(),
   timezone: z.string().optional(),
   contact_id: z.string().uuid().nullable().optional(),
-  target_mezon_user_id: z.string().trim().min(1, 'target_mezon_user_id không được để trống'),
+  target_mezon_user_id: mezonUserIdSchema,
   target_username: z.string().trim().min(1, 'target_username không được để trống'),
   note: z.string().trim().max(300).nullable().optional(),
   is_enabled: z.boolean().optional(),
@@ -36,7 +41,7 @@ const updateFixedAlarmSchema = z
     alarm_time: alarmTimeSchema.optional(),
     repeat_days: repeatDaysSchema.optional(),
     contact_id: z.string().uuid().nullable().optional(),
-    target_mezon_user_id: z.string().trim().min(1).optional(),
+    target_mezon_user_id: mezonUserIdSchema.optional(),
     target_username: z.string().trim().min(1).optional(),
     note: z.string().trim().max(300).nullable().optional(),
     is_enabled: z.boolean().optional(),
@@ -61,7 +66,7 @@ const bulkCreateFixedAlarmsSchema = z.object({
     .array(
       z.object({
         contact_id: z.string().uuid().nullable().optional(),
-        target_mezon_user_id: z.string().trim().min(1),
+        target_mezon_user_id: mezonUserIdSchema,
         target_username: z.string().trim().min(1),
       }),
     )
@@ -74,7 +79,7 @@ const bulkCreateFixedAlarmsSchema = z.object({
 const bulkAssignFixedAlarmsSchema = z.object({
   ids: z.array(z.string().uuid()).min(1).max(100),
   contact_id: z.string().uuid().nullable().optional(),
-  target_mezon_user_id: z.string().trim().min(1),
+  target_mezon_user_id: mezonUserIdSchema,
   target_username: z.string().trim().min(1),
 });
 
