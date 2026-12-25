@@ -1,7 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildMediaProxyUrl } from '../../api/client';
 import { copyImageToClipboard, isImageAttachment } from '../imageClipboard';
-import { buildXWebIntentUrl, openXWebIntent, X_WEB_INTENT_BASE_URL } from '../xWebIntent';
+import {
+  buildXWebIntentUrl,
+  composeXIntentText,
+  countTotalXCharacters,
+  formatClanInviteLine,
+  openXWebIntent,
+  X_WEB_INTENT_BASE_URL,
+} from '../xWebIntent';
 
 describe('MX-23: X Web Intent special characters & image clipboard QA', () => {
   afterEach(() => {
@@ -90,6 +97,48 @@ describe('MX-23: X Web Intent special characters & image clipboard QA', () => {
     expect(openMock).toHaveBeenCalledWith(url, '_blank', 'noopener,noreferrer');
     expect(new URL(url).searchParams.get('text')).toBe('Test #Mezon & X');
     expect(new URL(url).searchParams.get('url')).toBe('https://mezon.ai/demo');
+  });
+
+  it('appends clan invite prefix and link on the last line of X intent text', () => {
+    expect(formatClanInviteLine('https://mezon.ai/invite/abc', 'Tham gia clan:')).toBe(
+      'Tham gia clan: https://mezon.ai/invite/abc',
+    );
+    expect(formatClanInviteLine('https://mezon.ai/invite/abc', '   ')).toBe(
+      'https://mezon.ai/invite/abc',
+    );
+
+    const composed = composeXIntentText({
+      text: 'Thông báo mới!\n\n',
+      includeClanInvite: true,
+      clanInviteUrl: 'https://mezon.ai/invite/abc',
+      clanInvitePrefix: 'Tham gia clan:',
+    });
+    expect(composed).toBe('Thông báo mới!\nTham gia clan: https://mezon.ai/invite/abc');
+
+    const intentUrl = buildXWebIntentUrl({
+      text: 'Thông báo mới!',
+      includeUrl: true,
+      customUrl: 'https://mezon.ai/blog/1',
+      includeClanInvite: true,
+      clanInviteUrl: 'https://mezon.ai/invite/abc',
+      clanInvitePrefix: 'Join clan:',
+    });
+    const parsed = new URL(intentUrl);
+    expect(parsed.searchParams.get('text')).toBe(
+      'Thông báo mới!\nhttps://mezon.ai/blog/1\nJoin clan: https://mezon.ai/invite/abc',
+    );
+    expect(parsed.searchParams.get('url')).toBeNull();
+
+    expect(
+      countTotalXCharacters({
+        text: 'Hello',
+        includeUrl: true,
+        customUrl: 'https://mezon.ai/blog/1',
+        includeClanInvite: true,
+        clanInviteUrl: 'https://mezon.ai/i',
+        clanInvitePrefix: 'Clan:',
+      }),
+    ).toBe('Hello\nhttps://mezon.ai/blog/1\nClan: https://mezon.ai/i'.length);
   });
 
   it('detects image attachments by mime_type or file extension even with query/hash params', () => {

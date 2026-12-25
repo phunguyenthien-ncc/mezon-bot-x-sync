@@ -3,12 +3,16 @@ import { Fragment, useState } from 'react';
 import { buildMediaProxyUrl } from '../../api/client';
 import type { PostAttachment } from '../../types/post';
 import { isImageAttachment } from '../../utils/imageClipboard';
+import { resolveXWebIntentParts } from '../../utils/xWebIntent';
 
 interface LiveXPreviewProps {
   authorName: string;
   text: string;
   includeUrl: boolean;
   customUrl: string;
+  includeClanInvite?: boolean;
+  clanInviteUrl?: string;
+  clanInvitePrefix?: string;
   attachments: PostAttachment[];
 }
 
@@ -46,6 +50,9 @@ export function LiveXPreview({
   text,
   includeUrl,
   customUrl,
+  includeClanInvite = false,
+  clanInviteUrl = '',
+  clanInvitePrefix = '',
   attachments,
 }: LiveXPreviewProps) {
   const [previewTheme, setPreviewTheme] = useState<'light' | 'dark'>('light');
@@ -53,14 +60,21 @@ export function LiveXPreview({
 
   const images = attachments.filter(isImageAttachment).slice(0, 4);
   const initials = authorName.trim().slice(0, 2).toUpperCase() || 'MX';
-  const trimmedUrl = customUrl.trim();
+  const { text: displayText, url: standaloneUrl } = resolveXWebIntentParts({
+    text,
+    includeUrl,
+    customUrl,
+    includeClanInvite,
+    clanInviteUrl,
+    clanInvitePrefix,
+  });
 
   let displayHost = '';
-  if (includeUrl && trimmedUrl) {
+  if (standaloneUrl) {
     try {
-      displayHost = new URL(trimmedUrl).host;
+      displayHost = new URL(standaloneUrl).host;
     } catch {
-      displayHost = trimmedUrl;
+      displayHost = standaloneUrl;
     }
   }
 
@@ -136,9 +150,9 @@ export function LiveXPreview({
             </div>
           </div>
 
-          <div className="x-text">{renderHighlightedText(text)}</div>
+          <div className="x-text">{renderHighlightedText(displayText)}</div>
 
-          {includeUrl && trimmedUrl && (
+          {standaloneUrl && (
             <div className="x-url-card">
               <Link2 size={15} style={{ flexShrink: 0, color: '#1d9bf0' }} />
               <div style={{ minWidth: 0 }}>
@@ -152,7 +166,7 @@ export function LiveXPreview({
                     whiteSpace: 'nowrap',
                   }}
                 >
-                  {trimmedUrl}
+                  {standaloneUrl}
                 </div>
               </div>
             </div>

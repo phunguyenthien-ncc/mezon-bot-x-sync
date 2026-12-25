@@ -8,6 +8,7 @@ import { AlarmPanel } from '../components/alarm/AlarmPanel';
 import { ConfirmDialog } from '../components/common/ConfirmDialog';
 import { Toast, type ToastMessage, type ToastVariant } from '../components/common/Toast';
 import { AttachmentsGrid } from '../components/preview/AttachmentsGrid';
+import { ClanInviteBox } from '../components/preview/ClanInviteBox';
 import { DuplicateReviewPanel } from '../components/preview/DuplicateReviewPanel';
 import { LiveXPreview } from '../components/preview/LiveXPreview';
 import { PreviewEditor, type DraftSaveStatus } from '../components/preview/PreviewEditor';
@@ -16,8 +17,14 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { DetailStudioSkeleton } from '../components/ui/Skeleton';
 import { AuthorAvatar, DuplicateBadge, StatusBadge } from '../components/ui/StatusBadge';
 import { useWorkspace } from '../context/WorkspaceContext';
-import type { Post, SummarizePostPayload, UpsertAlarmPayload } from '../types/post';
+import type {
+  Post,
+  SummarizePostPayload,
+  UpdateClanInviteSettingsPayload,
+  UpsertAlarmPayload,
+} from '../types/post';
 import { formatDateTime } from '../utils/format';
+import { DEFAULT_CLAN_INVITE_PREFIX } from '../utils/xWebIntent';
 
 type LeftWorkspaceTab = 'editor' | 'preview';
 
@@ -32,6 +39,9 @@ function PostPreviewContent({ id }: { id?: string }) {
   const [finalContent, setFinalContent] = useState('');
   const [includeUrl, setIncludeUrl] = useState(false);
   const [customUrl, setCustomUrl] = useState('');
+  const [includeClanInvite, setIncludeClanInvite] = useState(true);
+  const [clanInviteUrl, setClanInviteUrl] = useState('');
+  const [clanInvitePrefix, setClanInvitePrefix] = useState(DEFAULT_CLAN_INVITE_PREFIX);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
@@ -61,14 +71,21 @@ function PostPreviewContent({ id }: { id?: string }) {
     setLoading(true);
     setError(null);
 
-    apiClient
-      .getPost(id)
-      .then((data) => {
+    Promise.all([
+      apiClient.getPost(id),
+      apiClient.getClanInviteSettings().catch(() => null),
+    ])
+      .then(([data, clanSettings]) => {
         if (!cancelled) {
           setPost(data);
           setFinalContent(data.finalContent);
           setIncludeUrl(data.includeUrl);
           setCustomUrl(data.customUrl ?? '');
+          setIncludeClanInvite(data.includeClanInvite ?? true);
+          if (clanSettings) {
+            setClanInviteUrl(clanSettings.clanInviteUrl ?? '');
+            setClanInvitePrefix(clanSettings.clanInvitePrefix);
+          }
         }
       })
       .catch((err: unknown) => {
@@ -129,6 +146,18 @@ function PostPreviewContent({ id }: { id?: string }) {
         ? { ...current, includeUrl: updated.includeUrl, customUrl: updated.customUrl }
         : current,
     );
+  };
+
+  const saveClanInviteToggle = async (nextInclude: boolean) => {
+    if (!id) return;
+    const updated = await apiClient.updatePost(id, { include_clan_invite: nextInclude });
+    setPost((current) =>
+      current ? { ...current, includeClanInvite: updated.includeClanInvite } : current,
+    );
+  };
+
+  const saveClanInviteSettings = async (payload: UpdateClanInviteSettingsPayload) => {
+    await apiClient.updateClanInviteSettings(payload);
   };
 
   const saveAlarm = async (payload: UpsertAlarmPayload) => {
@@ -261,6 +290,22 @@ function PostPreviewContent({ id }: { id?: string }) {
                 }}
                 onSave={saveUrl}
               />
+              <ClanInviteBox
+                includeClanInvite={includeClanInvite}
+                clanInviteUrl={clanInviteUrl}
+                clanInvitePrefix={clanInvitePrefix}
+                onChange={({
+                  includeClanInvite: nextInclude,
+                  clanInviteUrl: nextUrl,
+                  clanInvitePrefix: nextPrefix,
+                }) => {
+                  setIncludeClanInvite(nextInclude);
+                  setClanInviteUrl(nextUrl);
+                  setClanInvitePrefix(nextPrefix);
+                }}
+                onSaveToggle={saveClanInviteToggle}
+                onSaveSettings={saveClanInviteSettings}
+              />
               <AttachmentsGrid
                 attachments={attachments}
                 onNotify={(message, variant) => showToast(message, variant ?? 'info')}
@@ -272,6 +317,9 @@ function PostPreviewContent({ id }: { id?: string }) {
               text={finalContent}
               includeUrl={includeUrl}
               customUrl={customUrl}
+              includeClanInvite={includeClanInvite}
+              clanInviteUrl={clanInviteUrl}
+              clanInvitePrefix={clanInvitePrefix}
               attachments={attachments}
             />
           )}
@@ -282,6 +330,9 @@ function PostPreviewContent({ id }: { id?: string }) {
             text={finalContent}
             includeUrl={includeUrl}
             customUrl={customUrl}
+            includeClanInvite={includeClanInvite}
+            clanInviteUrl={clanInviteUrl}
+            clanInvitePrefix={clanInvitePrefix}
             attachmentCount={attachments.length}
             isDuplicate={post.isDuplicate}
             onOpened={() => {
