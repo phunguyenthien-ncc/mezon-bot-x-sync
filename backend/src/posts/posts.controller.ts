@@ -69,6 +69,7 @@ const updatePostSchema = z
         message: 'custom_url phải là URL http/https hợp lệ',
       })
       .optional(),
+    include_clan_invite: z.boolean().optional(),
     status: z.nativeEnum(PostStatus).optional(),
   })
   .refine(
@@ -76,6 +77,7 @@ const updatePostSchema = z
       data.final_content !== undefined ||
       data.include_url !== undefined ||
       data.custom_url !== undefined ||
+      data.include_clan_invite !== undefined ||
       data.status !== undefined,
     { message: 'Cần cung cấp ít nhất một trường để cập nhật' },
   );

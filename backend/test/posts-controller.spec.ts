@@ -89,6 +89,7 @@ describe('PostsController (MX-06)', () => {
         final_content: 'Updated',
         include_url: true,
         custom_url: 'https://mezon.ai/blog/post-1',
+        include_clan_invite: false,
         status: 'posted',
       });
 
@@ -97,6 +98,7 @@ describe('PostsController (MX-06)', () => {
         final_content: 'Updated',
         include_url: true,
         custom_url: 'https://mezon.ai/blog/post-1',
+        include_clan_invite: false,
         status: PostStatus.posted,
       });
     });

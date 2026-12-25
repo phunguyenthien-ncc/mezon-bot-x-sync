@@ -3,6 +3,7 @@ import type {
   BulkCreateFixedAlarmsPayload,
   BulkDeleteQueuePayload,
   BulkDeleteQueueResponse,
+  ClanInviteSettings,
   CreateFixedAlarmPayload,
   FixedAlarm,
   HealthResponse,
@@ -13,6 +14,7 @@ import type {
   PostsListResponse,
   SummarizePostPayload,
   SummarizePostResponse,
+  UpdateClanInviteSettingsPayload,
   UpdateFixedAlarmPayload,
   UpdatePostPayload,
   UpsertAlarmPayload,
@@ -21,6 +23,26 @@ import type {
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '');
 const pendingPostUpdates = new Map<string, Promise<Post>>();
+let pendingClanInviteUpdate: Promise<ClanInviteSettings> | null = null;
+
+function updateClanInviteSettingsInOrder(
+  payload: UpdateClanInviteSettingsPayload,
+): Promise<ClanInviteSettings> {
+  const previous = pendingClanInviteUpdate;
+  const update = () =>
+    requestJson<ClanInviteSettings>('/api/settings/clan-invite', {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+  const current = previous ? previous.then(update, update) : update();
+  pendingClanInviteUpdate = current;
+  void current
+    .finally(() => {
+      if (pendingClanInviteUpdate === current) pendingClanInviteUpdate = null;
+    })
+    .catch(() => undefined);
+  return current;
+}
 
 function updatePostInOrder(id: string, payload: UpdatePostPayload): Promise<Post> {
   const previous = pendingPostUpdates.get(id);
@@ -120,6 +142,17 @@ export const apiClient = {
 
   updatePost(id: string, payload: UpdatePostPayload): Promise<Post> {
     return updatePostInOrder(id, payload);
+  },
+
+  async getClanInviteSettings(): Promise<ClanInviteSettings> {
+    await pendingClanInviteUpdate?.catch(() => undefined);
+    return requestJson<ClanInviteSettings>('/api/settings/clan-invite');
+  },
+
+  updateClanInviteSettings(
+    payload: UpdateClanInviteSettingsPayload,
+  ): Promise<ClanInviteSettings> {
+    return updateClanInviteSettingsInOrder(payload);
   },
 
   summarizePost(id: string, payload: SummarizePostPayload = {}): Promise<SummarizePostResponse> {

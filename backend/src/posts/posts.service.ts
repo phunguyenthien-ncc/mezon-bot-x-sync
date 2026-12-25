@@ -33,6 +33,7 @@ export interface UpdatePostInput {
   final_content?: string;
   include_url?: boolean;
   custom_url?: string | null;
+  include_clan_invite?: boolean;
   status?: PostStatus;
 }
 
@@ -242,6 +243,9 @@ export class PostsService {
     }
     if (input.custom_url !== undefined) {
       data.customUrl = input.custom_url;
+    }
+    if (input.include_clan_invite !== undefined) {
+      data.includeClanInvite = input.include_clan_invite;
     }
     if (input.status !== undefined) {
       data.status = input.status;
