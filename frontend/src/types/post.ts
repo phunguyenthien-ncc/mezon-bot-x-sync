@@ -39,6 +39,7 @@ export interface Post {
   duplicateOfId: string | null;
   includeUrl: boolean;
   customUrl: string | null;
+  includeClanInvite: boolean;
   attachments: PostAttachment[];
   status: PostStatus;
   createdAt: string;
@@ -85,7 +86,19 @@ export interface UpdatePostPayload {
   final_content?: string;
   include_url?: boolean;
   custom_url?: string | null;
+  include_clan_invite?: boolean;
   status?: PostStatus;
+}
+
+export interface ClanInviteSettings {
+  clanInviteUrl: string | null;
+  clanInvitePrefix: string;
+  updatedAt: string | null;
+}
+
+export interface UpdateClanInviteSettingsPayload {
+  clan_invite_url?: string | null;
+  clan_invite_prefix?: string;
 }
 
 export interface UpsertAlarmPayload {

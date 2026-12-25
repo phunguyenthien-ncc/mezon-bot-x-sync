@@ -7,6 +7,7 @@ import { MediaModule } from './media/media.module';
 import { MezonModule } from './mezon/mezon.module';
 import { PostsModule } from './posts/posts.module';
 import { PrismaModule } from './prisma/prisma.module';
+import { SettingsModule } from './settings/settings.module';
 
 @Module({
   imports: [
@@ -17,6 +18,7 @@ import { PrismaModule } from './prisma/prisma.module';
     MediaModule,
     MezonModule,
     AlarmsModule,
+    SettingsModule,
   ],
   controllers: [HealthController],
 })

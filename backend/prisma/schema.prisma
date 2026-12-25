@@ -26,9 +26,10 @@ model Post {
   contentHash    String     @map("content_hash") @db.VarChar(64)
   isDuplicate    Boolean    @default(false) @map("is_duplicate")
   duplicateOfId  String?    @map("duplicate_of_id") @db.Uuid
-  includeUrl     Boolean    @default(false) @map("include_url")
-  customUrl      String?    @map("custom_url") @db.Text
-  attachments    Json       @default("[]") @db.JsonB
+  includeUrl        Boolean    @default(false) @map("include_url")
+  customUrl         String?    @map("custom_url") @db.Text
+  includeClanInvite Boolean    @default(true) @map("include_clan_invite")
+  attachments       Json       @default("[]") @db.JsonB
   status         PostStatus @default(pending)
   createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz()
   postedAt       DateTime?  @map("posted_at") @db.Timestamptz()
@@ -93,4 +94,13 @@ model FixedAlarm {
   @@index([alarmTime])
   @@index([isEnabled])
   @@map("fixed_alarms")
+}
+
+model AppSetting {
+  id               String   @id @default("default")
+  clanInviteUrl    String?  @map("clan_invite_url") @db.Text
+  clanInvitePrefix String   @default("Tham gia clan:") @map("clan_invite_prefix") @db.Text
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz()
+
+  @@map("app_settings")
 }

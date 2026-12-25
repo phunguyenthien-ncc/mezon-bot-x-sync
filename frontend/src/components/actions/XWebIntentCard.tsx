@@ -12,6 +12,9 @@ interface XWebIntentCardProps {
   text: string;
   includeUrl: boolean;
   customUrl: string;
+  includeClanInvite?: boolean;
+  clanInviteUrl?: string;
+  clanInvitePrefix?: string;
   attachmentCount: number;
   isDuplicate?: boolean;
   onOpened?: (url: string) => void;
@@ -21,6 +24,9 @@ export function XWebIntentCard({
   text,
   includeUrl,
   customUrl,
+  includeClanInvite = false,
+  clanInviteUrl = '',
+  clanInvitePrefix = '',
   attachmentCount,
   isDuplicate = false,
   onOpened,
@@ -29,7 +35,21 @@ export function XWebIntentCard({
 
   const trimmedText = text.trim();
   const trimmedUrl = customUrl.trim();
-  const totalChars = countTotalXCharacters({ text, includeUrl, customUrl });
+  const trimmedClanInviteUrl = clanInviteUrl.trim();
+  const clanInviteMissing = includeClanInvite && trimmedClanInviteUrl.length === 0;
+  const clanInviteInvalid =
+    includeClanInvite && trimmedClanInviteUrl.length > 0 && !isValidHttpUrl(trimmedClanInviteUrl);
+  const effectiveIncludeClanInvite =
+    includeClanInvite && !clanInviteMissing && !clanInviteInvalid;
+
+  const totalChars = countTotalXCharacters({
+    text,
+    includeUrl,
+    customUrl,
+    includeClanInvite: effectiveIncludeClanInvite,
+    clanInviteUrl: trimmedClanInviteUrl,
+    clanInvitePrefix,
+  });
   const isOverLimit = totalChars > X_MAX_CHAR_COUNT;
   const urlInvalid = includeUrl && trimmedUrl.length > 0 && !isValidHttpUrl(trimmedUrl);
 
@@ -37,11 +57,18 @@ export function XWebIntentCard({
     text,
     includeUrl: includeUrl && !urlInvalid,
     customUrl,
+    includeClanInvite: effectiveIncludeClanInvite,
+    clanInviteUrl: trimmedClanInviteUrl,
+    clanInvitePrefix,
   });
 
   const canPublish =
-    (trimmedText.length > 0 || (includeUrl && trimmedUrl.length > 0)) &&
+    (trimmedText.length > 0 ||
+      (includeUrl && trimmedUrl.length > 0) ||
+      effectiveIncludeClanInvite) &&
     !urlInvalid &&
+    !clanInviteMissing &&
+    !clanInviteInvalid &&
     !isOverLimit;
 
   const handlePublish = () => {
@@ -50,6 +77,9 @@ export function XWebIntentCard({
       text,
       includeUrl: includeUrl && !urlInvalid,
       customUrl,
+      includeClanInvite: effectiveIncludeClanInvite,
+      clanInviteUrl: trimmedClanInviteUrl,
+      clanInvitePrefix,
     });
     onOpened?.(openedUrl);
   };
@@ -65,8 +95,17 @@ export function XWebIntentCard({
   };
 
   const issues: Array<{ type: 'err' | 'warn'; text: string }> = [];
-  if (!trimmedText && !(includeUrl && trimmedUrl)) {
+  if (!trimmedText && !(includeUrl && trimmedUrl) && !effectiveIncludeClanInvite) {
     issues.push({ type: 'err', text: 'Chưa có nội dung hoặc URL để đăng.' });
+  }
+  if (clanInviteMissing) {
+    issues.push({
+      type: 'err',
+      text: 'Chưa nhập link mời tham gia clan (hãy nhập link hoặc bỏ tích đính kèm link clan).',
+    });
+  }
+  if (clanInviteInvalid) {
+    issues.push({ type: 'err', text: 'Link mời clan chưa đúng định dạng http(s)://.' });
   }
   if (isOverLimit) {
     issues.push({
