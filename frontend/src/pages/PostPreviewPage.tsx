@@ -227,7 +227,7 @@ function PostPreviewContent({ id }: { id?: string }) {
   };
 
   return (
-    <div style={{ maxWidth: 1120, margin: '0 auto' }}>
+    <div style={{ width: '100%' }}>
       <header className="calm-header" style={{ marginBottom: 16 }}>
         <div className="doc-header-left">
           <AuthorAvatar name={post.authorName} avatarUrl={post.authorAvatarUrl} size={30} />

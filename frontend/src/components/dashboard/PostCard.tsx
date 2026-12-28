@@ -5,7 +5,6 @@ import {
   CheckCircle2,
   Copy,
   Image as ImageIcon,
-  Link2,
   MoreHorizontal,
   Trash2,
 } from 'lucide-react';
@@ -241,8 +240,41 @@ export function PostListItem({
           {excerpt || <em className="text-muted">(Bài viết chỉ có tệp đính kèm)</em>}
         </p>
 
-        <div className="post-meta-inline">
-          <PlatformBadgesRow xStatus={post.status} publications={post.publications} />
+        <div className="post-meta-inline" style={{ gap: 8, marginBottom: 6 }}>
+          <span className="meta-author-chip">
+            <AuthorAvatar name={post.authorName} avatarUrl={post.authorAvatarUrl} size={18} />
+            <span>{post.authorName}</span>
+          </span>
+
+          <span className="post-time">· {formatDateTime(post.createdAt)}</span>
+
+          {images.length > 0 && (
+            <span className="meta-chip">
+              <ImageIcon size={12} />
+              {images.length} ảnh
+            </span>
+          )}
+
+          {hasActiveAlarm && post.alarm && (
+            <span className="meta-chip" style={{ color: 'var(--accent)', fontWeight: 600 }}>
+              <AlarmClock size={12} />
+              {formatAlarmSchedule(post.alarm)}
+            </span>
+          )}
+
+          {excerpt && isOverLimit && (
+            <span
+              className="meta-chip text-danger"
+              style={{ fontVariantNumeric: 'tabular-nums', fontWeight: 600 }}
+              title={`Độ dài bài viết: ${charCount}/${X_MAX_CHAR_COUNT} ký tự`}
+            >
+              · Vượt {charCount}/{X_MAX_CHAR_COUNT}
+            </span>
+          )}
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+          <PlatformBadgesRow xStatus={post.status} publications={post.publications} compact />
 
           {post.isDuplicate && (
             <DuplicateBadge
@@ -252,50 +284,6 @@ export function PostListItem({
                   : 'Nội dung trùng khớp với bài đã lưu trước đó'
               }
             />
-          )}
-
-          <span className="meta-author-chip">
-            <AuthorAvatar name={post.authorName} avatarUrl={post.authorAvatarUrl} size={20} />
-            <span>{post.authorName}</span>
-          </span>
-
-          <span className="post-time">· {formatDateTime(post.createdAt)}</span>
-
-          {excerpt && (
-            <span
-              className={`meta-chip${isOverLimit ? ' text-danger' : ''}`}
-              style={{ fontVariantNumeric: 'tabular-nums', fontWeight: isOverLimit ? 600 : 400 }}
-              title={`Độ dài bài viết: ${charCount}/${X_MAX_CHAR_COUNT} ký tự`}
-            >
-              · {charCount}/{X_MAX_CHAR_COUNT}
-            </span>
-          )}
-
-          {attachments.length > 0 && (
-            <span className="meta-chip">
-              <ImageIcon size={12} />
-              {attachments.length} ảnh
-            </span>
-          )}
-
-          {post.alarm && (
-            <span
-              className="meta-chip"
-              style={{
-                color: hasActiveAlarm ? 'var(--accent)' : undefined,
-                fontWeight: hasActiveAlarm ? 600 : 400,
-              }}
-            >
-              <AlarmClock size={12} />
-              {formatAlarmSchedule(post.alarm)}
-              {!hasActiveAlarm ? ' (tắt)' : ''}
-            </span>
-          )}
-
-          {post.includeUrl && post.customUrl && (
-            <span className="meta-chip" style={{ color: 'var(--accent)' }}>
-              <Link2 size={12} /> URL
-            </span>
           )}
         </div>
       </div>

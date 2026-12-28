@@ -20,16 +20,29 @@ export const PUBLICATION_STATUS_LABELS: Record<PublicationStatus, string> = {
   failed: 'Lỗi',
 };
 
+function formatShortSchedule(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${pad(d.getHours())}:${pad(d.getMinutes())} ${pad(d.getDate())}/${pad(d.getMonth() + 1)}`;
+}
+
 export function PublicationStatusBadge({
   publication,
   showPlatform = true,
+  compact = false,
 }: {
   publication: PostPublication;
   showPlatform?: boolean;
+  compact?: boolean;
 }) {
   const platformName = PLATFORM_LABELS[publication.platform];
   const shortPlatform = PLATFORM_SHORT_LABELS[publication.platform];
   const statusLabel = PUBLICATION_STATUS_LABELS[publication.status];
+  const displayLabel =
+    compact && publication.status === 'approved' && publication.scheduledAt
+      ? formatShortSchedule(publication.scheduledAt)
+      : statusLabel;
 
   const tooltipParts: string[] = [`${platformName}: ${statusLabel}`];
   if (publication.scheduledAt && (publication.status === 'approved' || publication.status === 'pending')) {
@@ -63,7 +76,7 @@ export function PublicationStatusBadge({
     >
       {showPlatform && <span className="platform-tag">{shortPlatform}</span>}
       {icon}
-      <span>{statusLabel}</span>
+      <span>{displayLabel}</span>
     </span>
   );
 }
@@ -93,7 +106,7 @@ export function PlatformBadgesRow({
       </span>
 
       {sortedPubs.map((pub) => (
-        <PublicationStatusBadge key={pub.id} publication={pub} showPlatform />
+        <PublicationStatusBadge key={pub.id} publication={pub} showPlatform compact={compact} />
       ))}
     </span>
   );
