@@ -5,6 +5,7 @@ import { PublicationsController } from './publications.controller';
 import { PublicationsService } from './publications.service';
 import { PUBLISHER_ADAPTERS } from './publisher.interface';
 import { ThreadsPublisher } from './threads.publisher';
+import { TokenRefreshCronService } from './token-refresh-cron.service';
 
 @Module({
   imports: [MezonModule],
@@ -18,7 +19,14 @@ import { ThreadsPublisher } from './threads.publisher';
       inject: [ThreadsPublisher],
     },
     PublishSchedulerCronService,
+    TokenRefreshCronService,
   ],
-  exports: [PublicationsService, ThreadsPublisher, PUBLISHER_ADAPTERS, PublishSchedulerCronService],
+  exports: [
+    PublicationsService,
+    ThreadsPublisher,
+    PUBLISHER_ADAPTERS,
+    PublishSchedulerCronService,
+    TokenRefreshCronService,
+  ],
 })
-export class PublicationsModule {}
+export class PublicationsModule { }
