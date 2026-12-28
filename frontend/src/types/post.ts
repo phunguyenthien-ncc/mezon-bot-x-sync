@@ -74,6 +74,8 @@ export interface PostsListResponse {
   statusCounts?: PostStatusCounts;
 }
 
+export type PostPlatformFilter = 'all' | 'x' | SocialPlatform;
+
 export interface ListPostsParams {
   page?: number;
   limit?: number;
@@ -81,6 +83,8 @@ export interface ListPostsParams {
   isDuplicate?: boolean;
   search?: string;
   sort?: PostSortOption;
+  platform?: 'x' | SocialPlatform;
+  publicationStatus?: PublicationStatus;
 }
 
 export interface UpdatePostPayload {
