@@ -9,7 +9,6 @@ import {
   MoreHorizontal,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { buildMediaProxyUrl } from '../../api/client';
 import type { Post } from '../../types/post';
 import { formatAlarmSchedule, formatDateTime } from '../../utils/format';
 import { isImageAttachment } from '../../utils/imageClipboard';
@@ -247,7 +246,7 @@ export function PostListItem({
         {images.length > 0 && (
           <div className="thumb-landscape" aria-hidden="true">
             <img
-              src={buildMediaProxyUrl(images[0].url)}
+              src={images[0].url}
               alt=""
               className="thumb-landscape-img"
               loading="lazy"
@@ -331,7 +330,7 @@ export function PostGridItem({
     >
       {images.length > 0 && (
         <div className="grid-card-cover">
-          <img src={buildMediaProxyUrl(images[0].url)} alt={images[0].filename} loading="lazy" />
+          <img src={images[0].url} alt={images[0].filename} loading="lazy" />
           {images.length > 1 && <span className="grid-cover-count">+{images.length - 1} ảnh</span>}
         </div>
       )}

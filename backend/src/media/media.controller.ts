@@ -6,6 +6,18 @@ import { MediaService, sanitizeFilename } from './media.service';
 export class MediaController {
   constructor(private readonly mediaService: MediaService) {}
 
+  @Get('sign')
+  async sign(
+    @Query('url') url: string | undefined,
+    @Query('channel_id') channelId: string | undefined,
+    @Query('refresh') refresh: string | undefined,
+  ): Promise<{ url: string; signed: boolean }> {
+    return this.mediaService.signMediaUrl(url ?? '', {
+      channelId,
+      forceRefresh: refresh === '1' || refresh === 'true',
+    });
+  }
+
   @Get('proxy')
   async proxy(
     @Query('url') url: string | undefined,

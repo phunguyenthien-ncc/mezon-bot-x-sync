@@ -168,4 +168,21 @@ describe('Media Proxy (MX-08)', () => {
     expect(media.contentType).toBe('image/png');
     expect(media.filename).toBe('photo.png');
   });
+
+  it('re-signs expired Mezon CDN URL via signMediaUrl without proxying bytes', async () => {
+    const freshSig = '1999999999-freshSig%3D';
+    const getCdnSignature = jest.fn().mockResolvedValue(freshSig);
+    const service = new MediaService();
+
+    const result = await service.signMediaUrl(
+      'https://cdn.mezon.ai/1d74ac4d76401000/2136664133037199364_image.png?1798255294-oldSig%3D',
+      { forceRefresh: true, getCdnSignature },
+    );
+
+    expect(getCdnSignature).toHaveBeenCalledWith('2122510773094715392', true);
+    expect(result).toEqual({
+      url: `https://cdn.mezon.ai/1d74ac4d76401000/2136664133037199364_image.png?${freshSig}`,
+      signed: true,
+    });
+  });
 });

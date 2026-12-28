@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { buildMediaProxyUrl } from '../../api/client';
-import { copyImageToClipboard, isImageAttachment } from '../imageClipboard';
+import {
+  copyImageToClipboard,
+  downloadAttachment,
+  isClipboardImageSupported,
+  isImageAttachment,
+} from '../imageClipboard';
 import {
   buildXWebIntentUrl,
   composeXIntentText,
@@ -167,9 +171,8 @@ describe('MX-23: X Web Intent special characters & image clipboard QA', () => {
     ).toBe(false);
   });
 
-  it('copies PNG image via /api/media/proxy into navigator.clipboard.write', async () => {
+  it('copies PNG image directly from cdn.mezon.ai into ClipboardItem as Promise<Blob> without proxy', async () => {
     const sourceUrl = 'https://cdn.mezon.ai/uploads/event-poster.png?token=abc&v=1';
-    const expectedProxyUrl = buildMediaProxyUrl(sourceUrl);
     const pngBlob = new Blob([new Uint8Array([137, 80, 78, 71])], { type: 'image/png' });
 
     const fetchMock = vi.fn().mockResolvedValue({
@@ -178,27 +181,107 @@ describe('MX-23: X Web Intent special characters & image clipboard QA', () => {
       blob: async () => pngBlob,
     } as unknown as Response);
 
-    const writeMock = vi.fn().mockResolvedValue(undefined);
+    const writeMock = vi.fn(async (items: FakeClipboardItem[]) => {
+      const resolved = await items[0].items['image/png'];
+      expect(resolved).toBe(pngBlob);
+    });
     class FakeClipboardItem {
-      constructor(public readonly items: Record<string, Blob>) {}
+      constructor(public readonly items: Record<string, Blob | Promise<Blob>>) {}
     }
 
+    vi.stubGlobal('window', { isSecureContext: true });
     vi.stubGlobal('navigator', {
       clipboard: { write: writeMock },
     });
     vi.stubGlobal('ClipboardItem', FakeClipboardItem);
 
+    expect(isClipboardImageSupported()).toBe(true);
     await copyImageToClipboard(sourceUrl, fetchMock as unknown as typeof fetch);
 
-    expect(fetchMock).toHaveBeenCalledWith(expectedProxyUrl);
+    expect(fetchMock).toHaveBeenCalledWith(sourceUrl, {
+      mode: 'cors',
+      cache: 'no-cache',
+    });
     expect(writeMock).toHaveBeenCalledTimes(1);
-
     const writtenItems = writeMock.mock.calls[0][0] as FakeClipboardItem[];
-    expect(writtenItems).toHaveLength(1);
-    expect(writtenItems[0].items['image/png']).toBe(pngBlob);
+    expect(writtenItems[0].items['image/png']).toBeInstanceOf(Promise);
   });
 
-  it('converts non-PNG (JPEG) blob via Canvas to image/png before copying to clipboard', async () => {
+  it('copies instantaneously from already-loaded <img> element with zero extra fetch calls', async () => {
+    const pngBlob = new Blob([new Uint8Array([137, 80, 78, 71])], { type: 'image/png' });
+    const fetchMock = vi.fn();
+    const drawImage = vi.fn();
+    const fakeCanvas = {
+      width: 0,
+      height: 0,
+      getContext: vi.fn().mockReturnValue({ drawImage }),
+      toBlob: vi.fn((cb: (b: Blob | null) => void) => cb(pngBlob)),
+    };
+    let capturedBlob: Blob | null = null;
+    const writeMock = vi.fn(async (items: FakeClipboardItem[]) => {
+      capturedBlob = await items[0].items['image/png'];
+    });
+    class FakeClipboardItem {
+      constructor(public readonly items: Record<string, Blob | Promise<Blob>>) {}
+    }
+
+    vi.stubGlobal('window', { isSecureContext: true });
+    vi.stubGlobal('navigator', { clipboard: { write: writeMock } });
+    vi.stubGlobal('ClipboardItem', FakeClipboardItem);
+    vi.stubGlobal('document', { createElement: vi.fn().mockReturnValue(fakeCanvas) });
+
+    const loadedImg = {
+      complete: true,
+      naturalWidth: 800,
+      naturalHeight: 600,
+    } as unknown as HTMLImageElement;
+
+    await copyImageToClipboard('https://cdn.mezon.ai/1d74ac4d76401000/photo.png', {
+      imgElement: loadedImg,
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    });
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(drawImage).toHaveBeenCalledWith(loadedImg, 0, 0);
+    expect(capturedBlob).toBe(pngBlob);
+  });
+
+  it('retries with refreshed signed URL when direct CDN fetch returns 403', async () => {
+    const expiredUrl = 'https://cdn.mezon.ai/1d74ac4d76401000/a.png?1798255294-expired';
+    const freshUrl = 'https://cdn.mezon.ai/1d74ac4d76401000/a.png?1999999999-fresh';
+    const pngBlob = new Blob([new Uint8Array([137, 80, 78, 71])], { type: 'image/png' });
+
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false, status: 403 } as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        blob: async () => pngBlob,
+      } as unknown as Response);
+    const refreshUrl = vi.fn().mockResolvedValue(freshUrl);
+    const writeMock = vi.fn(async (items: FakeClipboardItem[]) => {
+      await items[0].items['image/png'];
+    });
+    class FakeClipboardItem {
+      constructor(public readonly items: Record<string, Blob | Promise<Blob>>) {}
+    }
+
+    vi.stubGlobal('window', { isSecureContext: true });
+    vi.stubGlobal('navigator', { clipboard: { write: writeMock } });
+    vi.stubGlobal('ClipboardItem', FakeClipboardItem);
+
+    await copyImageToClipboard(expiredUrl, {
+      fetchImpl: fetchMock as unknown as typeof fetch,
+      refreshUrl,
+    });
+
+    expect(refreshUrl).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenNthCalledWith(2, freshUrl, { mode: 'cors', cache: 'no-cache' });
+  });
+
+  it('converts non-PNG (JPEG) blob via Canvas to image/png before resolving ClipboardItem', async () => {
     const jpegBlob = new Blob([new Uint8Array([255, 216, 255])], { type: 'image/jpeg' });
     const convertedPngBlob = new Blob([new Uint8Array([137, 80, 78, 71])], { type: 'image/png' });
 
@@ -222,10 +305,13 @@ describe('MX-23: X Web Intent special characters & image clipboard QA', () => {
 
     const createObjectURL = vi.fn().mockReturnValue('blob:mock-jpeg');
     const revokeObjectURL = vi.fn();
-    const writeMock = vi.fn().mockResolvedValue(undefined);
+    let capturedBlob: Blob | null = null;
+    const writeMock = vi.fn(async (items: FakeClipboardItem[]) => {
+      capturedBlob = await items[0].items['image/png'];
+    });
 
     class FakeClipboardItem {
-      constructor(public readonly items: Record<string, Blob>) {}
+      constructor(public readonly items: Record<string, Blob | Promise<Blob>>) {}
     }
     class FakeImage {
       naturalWidth = 640;
@@ -237,6 +323,7 @@ describe('MX-23: X Web Intent special characters & image clipboard QA', () => {
       }
     }
 
+    vi.stubGlobal('window', { isSecureContext: true });
     vi.stubGlobal('navigator', { clipboard: { write: writeMock } });
     vi.stubGlobal('ClipboardItem', FakeClipboardItem);
     vi.stubGlobal('Image', FakeImage);
@@ -252,22 +339,87 @@ describe('MX-23: X Web Intent special characters & image clipboard QA', () => {
     expect(drawImage).toHaveBeenCalledTimes(1);
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:mock-jpeg');
     expect(writeMock).toHaveBeenCalledTimes(1);
-    const writtenItems = writeMock.mock.calls[0][0] as FakeClipboardItem[];
-    expect(writtenItems[0].items['image/png']).toBe(convertedPngBlob);
+    expect(capturedBlob).toBe(convertedPngBlob);
   });
 
-  it('throws clear errors when clipboard is unsupported or proxy returns HTTP error', async () => {
-    vi.stubGlobal('navigator', {});
-    await expect(copyImageToClipboard('https://cdn.mezon.ai/a.png')).rejects.toThrow(
-      /Clipboard/i,
-    );
-
+  it('surfaces clear permission or CDN errors when copyImageToClipboard fails', async () => {
+    vi.stubGlobal('window', { isSecureContext: false });
     vi.stubGlobal('navigator', { clipboard: { write: vi.fn() } });
     vi.stubGlobal('ClipboardItem', class {});
-    const badFetch = vi.fn().mockResolvedValue({ ok: false, status: 502 } as Response);
+    expect(isClipboardImageSupported()).toBe(false);
+    await expect(copyImageToClipboard('https://cdn.mezon.ai/a.png')).rejects.toThrow(
+      /Copy image/i,
+    );
+
+    vi.stubGlobal('window', { isSecureContext: true });
+    const notAllowed = Object.assign(new Error('denied'), { name: 'NotAllowedError' });
+    vi.stubGlobal('navigator', {
+      clipboard: { write: vi.fn().mockRejectedValue(notAllowed) },
+      permissions: { query: vi.fn().mockResolvedValue({ state: 'denied' }) },
+    });
+    const okFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      blob: async () => new Blob([new Uint8Array([137, 80, 78, 71])], { type: 'image/png' }),
+    } as unknown as Response);
 
     await expect(
-      copyImageToClipboard('https://cdn.mezon.ai/a.png', badFetch as unknown as typeof fetch),
-    ).rejects.toThrow(/502/);
+      copyImageToClipboard('https://cdn.mezon.ai/a.png', okFetch as unknown as typeof fetch),
+    ).rejects.toThrow(/Clipboard/i);
+  });
+
+  it('downloads attachment directly from cdn.mezon.ai without server proxy', async () => {
+    const sourceUrl = 'https://cdn.mezon.ai/uploads/event-poster.png?token=abc&v=1';
+    const pngBlob = new Blob([new Uint8Array([137, 80, 78, 71])], { type: 'image/png' });
+
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      blob: async () => pngBlob,
+    } as unknown as Response);
+
+    const clickMock = vi.fn();
+    const removeMock = vi.fn();
+    const appendChildMock = vi.fn();
+    const fakeAnchor = {
+      href: '',
+      download: '',
+      click: clickMock,
+      remove: removeMock,
+    };
+
+    const createObjectURL = vi.fn().mockReturnValue('blob:mock-direct-cdn');
+    const revokeObjectURL = vi.fn();
+    const setTimeoutMock = vi.fn();
+
+    vi.stubGlobal('document', {
+      createElement: vi.fn().mockReturnValue(fakeAnchor),
+      body: { appendChild: appendChildMock },
+    });
+    vi.stubGlobal('window', { setTimeout: setTimeoutMock });
+    vi.spyOn(URL, 'createObjectURL').mockImplementation(createObjectURL);
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(revokeObjectURL);
+
+    await downloadAttachment(
+      { url: sourceUrl, mime_type: 'image/png', filename: 'event-poster.png' },
+      fetchMock as unknown as typeof fetch,
+    );
+
+    expect(fetchMock).toHaveBeenCalledWith(sourceUrl);
+    expect(fakeAnchor.href).toBe('blob:mock-direct-cdn');
+    expect(fakeAnchor.download).toBe('event-poster.png');
+    expect(clickMock).toHaveBeenCalledTimes(1);
+    expect(removeMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('throws clear error when direct CDN download fails', async () => {
+    const badFetch = vi.fn().mockResolvedValue({ ok: false, status: 404 } as Response);
+
+    await expect(
+      downloadAttachment(
+        { url: 'https://cdn.mezon.ai/missing.png', mime_type: 'image/png', filename: 'missing.png' },
+        badFetch as unknown as typeof fetch,
+      ),
+    ).rejects.toThrow(/404/);
   });
 });

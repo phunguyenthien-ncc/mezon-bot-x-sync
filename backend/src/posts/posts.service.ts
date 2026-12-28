@@ -1,6 +1,12 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { forwardRef, Inject, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { Post, PostStatus, Prisma } from '@prisma/client';
 import { computeContentHash, normalizeForHash } from '../common/text-hash';
+import {
+  appendCdnSignature,
+  extractChannelIdFromMezonCdnUrl,
+  isMezonCdnHost,
+} from '../mezon/attachment-url';
+import { MezonBotService } from '../mezon/mezon-bot.service';
 import { PrismaService } from '../prisma/prisma.service';
 import type { IngestMezonMessageInput } from './posts.types';
 
@@ -49,7 +55,89 @@ const QUEUE_STATUSES: PostStatus[] = [PostStatus.pending, PostStatus.scheduled];
 export class PostsService {
   private readonly logger = new Logger(PostsService.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional()
+    @Inject(forwardRef(() => MezonBotService))
+    private readonly mezonBotService?: MezonBotService,
+  ) {}
+
+  private isSignableMezonUrl(rawUrl: string): boolean {
+    try {
+      return isMezonCdnHost(new URL(rawUrl).hostname);
+    } catch {
+      return false;
+    }
+  }
+
+  private async refreshPostsAttachments<
+    T extends { attachments: Prisma.JsonValue; mezonChannelId?: string | null },
+  >(posts: T[]): Promise<T[]> {
+    if (!this.mezonBotService || posts.length === 0) {
+      return posts;
+    }
+
+    const channelIds = new Set<string>();
+    for (const post of posts) {
+      if (!Array.isArray(post.attachments)) continue;
+      for (const entry of post.attachments) {
+        if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+        const rawUrl = (entry as Record<string, unknown>).url;
+        if (typeof rawUrl !== 'string' || !this.isSignableMezonUrl(rawUrl)) continue;
+        const channelId =
+          extractChannelIdFromMezonCdnUrl(rawUrl) || post.mezonChannelId?.trim() || '';
+        if (channelId) channelIds.add(channelId);
+      }
+    }
+
+    if (channelIds.size === 0) {
+      return posts;
+    }
+
+    const signatureMap = new Map<string, string>();
+    await Promise.all(
+      Array.from(channelIds).map(async (channelId) => {
+        try {
+          const sig = await this.mezonBotService!.getCdnSignature(channelId);
+          if (sig) signatureMap.set(channelId, sig);
+        } catch {
+          // Keep existing URL if signature generation is temporarily unavailable
+        }
+      }),
+    );
+
+    if (signatureMap.size === 0) {
+      return posts;
+    }
+
+    return posts.map((post) => {
+      if (!Array.isArray(post.attachments) || post.attachments.length === 0) {
+        return post;
+      }
+
+      let changed = false;
+      const signedAttachments = post.attachments.map((entry) => {
+        if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return entry;
+        const record = entry as Record<string, unknown>;
+        const rawUrl = record.url;
+        if (typeof rawUrl !== 'string' || !this.isSignableMezonUrl(rawUrl)) return entry;
+
+        const channelId =
+          extractChannelIdFromMezonCdnUrl(rawUrl) || post.mezonChannelId?.trim() || '';
+        const freshSig = channelId ? signatureMap.get(channelId) : undefined;
+        if (!freshSig) return entry;
+
+        const nextUrl = appendCdnSignature(rawUrl, freshSig);
+        if (nextUrl === rawUrl) return entry;
+        changed = true;
+        return { ...record, url: nextUrl };
+      });
+
+      return changed
+        ? { ...post, attachments: signedAttachments as Prisma.JsonValue }
+        : post;
+    });
+  }
 
   async syncAuthorAvatar(authorMezonId: string, avatarUrl: string): Promise<void> {
     const trimmedId = authorMezonId.trim();
@@ -205,8 +293,10 @@ export class PostsService {
       statusCounts.all += count;
     }
 
+    const signedItems = await this.refreshPostsAttachments(items);
+
     return {
-      items,
+      items: signedItems,
       total,
       page: query.page,
       limit: query.limit,
@@ -228,7 +318,8 @@ export class PostsService {
     if (!post) {
       throw new NotFoundException(`Không tìm thấy bài viết ${id}`);
     }
-    return post;
+    const [signed] = await this.refreshPostsAttachments([post]);
+    return signed;
   }
 
   async updatePost(id: string, input: UpdatePostInput) {
@@ -254,7 +345,7 @@ export class PostsService {
       }
     }
 
-    return this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
       const updated = await tx.post.update({
         where: { id },
         data,
@@ -280,6 +371,9 @@ export class PostsService {
 
       return updated;
     });
+
+    const [signed] = await this.refreshPostsAttachments([result]);
+    return signed;
   }
 
   async bulkDeleteQueuePosts(input: BulkDeleteQueuePostsInput): Promise<{ deletedCount: number }> {

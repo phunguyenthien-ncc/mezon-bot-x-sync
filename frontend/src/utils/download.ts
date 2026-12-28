@@ -1,5 +1,6 @@
-import { buildMediaProxyUrl } from '../api/client';
 import type { PostAttachment } from '../types/post';
+import { fetchImageViaExtension, isMezonExtensionInstalled } from './extensionBridge';
+import { isMezonCdnUrl } from './imageClipboard';
 
 export interface DownloadAllResult {
   succeeded: number;
@@ -44,13 +45,38 @@ export async function downloadSingleAttachment(
   filenameOverride?: string,
 ): Promise<void> {
   const filename = filenameOverride || attachment.filename || 'attachment';
-  const proxyUrl = buildMediaProxyUrl(attachment.url, { download: true, filename });
-  const response = await fetch(proxyUrl);
-  if (!response.ok) {
-    throw new Error(`Không thể tải tệp ${filename} (HTTP ${response.status})`);
+
+  if (isMezonExtensionInstalled() && isMezonCdnUrl(attachment.url)) {
+    const res = await fetchImageViaExtension(attachment.url, {
+      filename,
+      mimeType: attachment.mime_type,
+    });
+    triggerBrowserDownload(res.blob, filename);
+    return;
   }
-  const blob = await response.blob();
-  triggerBrowserDownload(blob, filename);
+
+  try {
+    const response = await fetch(attachment.url);
+    if (!response.ok) {
+      throw new Error(`Không thể tải tệp ${filename} (HTTP ${response.status})`);
+    }
+    const blob = await response.blob();
+    triggerBrowserDownload(blob, filename);
+  } catch (err) {
+    if (err instanceof TypeError) {
+      const anchor = document.createElement('a');
+      anchor.href = attachment.url;
+      anchor.download = filename;
+      anchor.target = '_blank';
+      anchor.rel = 'noopener noreferrer';
+      anchor.style.display = 'none';
+      document.body.appendChild(anchor);
+      anchor.click();
+      document.body.removeChild(anchor);
+      return;
+    }
+    throw err;
+  }
 }
 
 export async function downloadAllAttachments(
