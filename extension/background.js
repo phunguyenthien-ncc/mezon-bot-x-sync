@@ -2,7 +2,7 @@
 
 const ALLOWED_MEDIA_HOSTS = new Set(['cdn.mezon.ai', 'cdn.komu.vn']);
 const ALLOWED_X_HOSTS = new Set(['x.com', 'www.x.com', 'twitter.com', 'www.twitter.com']);
-const MAX_X_IMAGES = 4;
+const MAX_X_IMAGES = 10;
 const PENDING_TTL_MS = 90_000;
 const FETCH_TIMEOUT_MS = 20_000;
 
