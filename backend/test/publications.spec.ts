@@ -160,4 +160,48 @@ describe('Multi-platform Publications Foundation (LEAD-01 & LEAD-02)', () => {
       );
     });
   });
+
+  describe('bulkSchedulePublications', () => {
+    it('schedules selected posts sequentially across chosen time slots and rolls over days', async () => {
+      const upsert = jest.fn().mockImplementation(async (args) => args.create);
+      const updateMany = jest.fn().mockResolvedValue({ count: 3 });
+      const prisma = {
+        post: {
+          findMany: jest.fn().mockResolvedValue([{ id: 'p1' }, { id: 'p2' }, { id: 'p3' }]),
+        },
+        socialAccount: {
+          findFirst: jest.fn().mockResolvedValue({ id: 'acc-1' }),
+        },
+        $transaction: jest.fn(async (cb: (tx: unknown) => Promise<unknown>) =>
+          cb({ postPublication: { upsert }, post: { updateMany } }),
+        ),
+      } as unknown as PrismaService;
+
+      const service = new PublicationsService(prisma);
+      const res = await service.bulkSchedulePublications({
+        post_ids: ['p1', 'p2', 'p3'],
+        platforms: [SocialPlatform.facebook, SocialPlatform.threads],
+        start_date: '2026-12-30',
+        time_slots: ['14:00', '09:00'],
+        timezone_offset_minutes: -420,
+      });
+
+      expect(res.scheduledPostsCount).toBe(3);
+      expect(res.createdOrUpdatedCount).toBe(6);
+      expect(res.timeSlots).toEqual(['09:00', '14:00']);
+      expect(upsert).toHaveBeenCalledTimes(6);
+      // 09:00 UTC+7 -> 02:00 UTC
+      expect(upsert.mock.calls[0][0].create.scheduledAt.toISOString()).toBe(
+        '2026-12-30T02:00:00.000Z',
+      );
+      // 14:00 UTC+7 -> 07:00 UTC
+      expect(upsert.mock.calls[2][0].create.scheduledAt.toISOString()).toBe(
+        '2026-12-30T07:00:00.000Z',
+      );
+      // Rolls over to next day 09:00 UTC+7 -> 2026-12-31T02:00:00.000Z
+      expect(upsert.mock.calls[4][0].create.scheduledAt.toISOString()).toBe(
+        '2026-12-31T02:00:00.000Z',
+      );
+    });
+  });
 });

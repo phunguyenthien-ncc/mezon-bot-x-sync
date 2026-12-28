@@ -21,6 +21,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { apiClient } from '../api/client';
 import { ConfirmDialog } from '../components/common/ConfirmDialog';
 import { Toast, type ToastMessage, type ToastVariant } from '../components/common/Toast';
+import { BulkScheduleModal } from '../components/dashboard/BulkScheduleModal';
 import { FloatingBulkActions } from '../components/dashboard/FloatingBulkActions';
 import { PostGridItem, PostListItem } from '../components/dashboard/PostCard';
 import { EmptyState } from '../components/ui/EmptyState';
@@ -34,6 +35,7 @@ import type {
   PostStatus,
   PublicationStatus,
   QueuePostStatus,
+  SocialPlatform,
 } from '../types/post';
 import { STATUS_LABELS } from '../utils/format';
 
@@ -71,6 +73,8 @@ const SORT_OPTIONS: Array<{ value: PostSortOption; label: string }> = [
 
 const isQueuedPost = (post: Post): boolean =>
   post.status === 'pending' || post.status === 'scheduled';
+
+const isSelectablePost = (post: Post): boolean => post.status !== 'ignored';
 
 const isQueueStatusFilter = (status: StatusFilter): status is QueuePostStatus =>
   status === 'pending' || status === 'scheduled';
@@ -139,6 +143,8 @@ export function DashboardPage() {
   const [confirmMode, setConfirmMode] = useState<'selected' | 'all' | null>(null);
   const [pendingDuplicateDelete, setPendingDuplicateDelete] = useState<Post | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [bulkScheduleOpen, setBulkScheduleOpen] = useState(false);
+  const [bulkScheduling, setBulkScheduling] = useState(false);
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -229,10 +235,14 @@ export function DashboardPage() {
     setSelectedIds([]);
   }, [page, statusFilter, onlyDuplicates, debouncedSearch, sortBy, platformFilter, pubStatusFilter]);
 
-  const queuedPostsOnPage = useMemo(() => posts.filter(isQueuedPost), [posts]);
+  const selectablePostsOnPage = useMemo(() => posts.filter(isSelectablePost), [posts]);
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
-  const allQueuedOnPageSelected =
-    queuedPostsOnPage.length > 0 && queuedPostsOnPage.every((p) => selectedSet.has(p.id));
+  const selectedQueueIds = useMemo(
+    () => posts.filter((p) => selectedSet.has(p.id) && isQueuedPost(p)).map((p) => p.id),
+    [posts, selectedSet],
+  );
+  const allSelectableOnPageSelected =
+    selectablePostsOnPage.length > 0 && selectablePostsOnPage.every((p) => selectedSet.has(p.id));
   const canShowQueueActions =
     statusFilter === 'all' || statusFilter === 'pending' || statusFilter === 'scheduled';
 
@@ -243,13 +253,13 @@ export function DashboardPage() {
   }, []);
 
   const toggleSelectAllOnPage = () => {
-    if (allQueuedOnPageSelected) {
-      const pageIds = new Set(queuedPostsOnPage.map((p) => p.id));
+    if (allSelectableOnPageSelected) {
+      const pageIds = new Set(selectablePostsOnPage.map((p) => p.id));
       setSelectedIds((prev) => prev.filter((id) => !pageIds.has(id)));
     } else {
       setSelectedIds((prev) => {
         const next = new Set(prev);
-        for (const p of queuedPostsOnPage) next.add(p.id);
+        for (const p of selectablePostsOnPage) next.add(p.id);
         return Array.from(next);
       });
     }
@@ -289,7 +299,7 @@ export function DashboardPage() {
             all: true,
             status: isQueueStatusFilter(statusFilter) ? statusFilter : undefined,
           }
-          : { ids: selectedIds };
+          : { ids: selectedQueueIds };
 
       const result = await apiClient.bulkDeleteQueuePosts(payload);
       setConfirmMode(null);
@@ -309,6 +319,35 @@ export function DashboardPage() {
       showToast(err instanceof Error ? err.message : 'Xóa hàng loạt thất bại', 'error');
     } finally {
       setDeleting(false);
+    }
+  };
+
+  const orderedSelectedPosts = useMemo(
+    () => posts.filter((p) => selectedSet.has(p.id)),
+    [posts, selectedSet],
+  );
+
+  const handleBulkScheduleSubmit = async (payload: {
+    post_ids: string[];
+    platforms: SocialPlatform[];
+    start_date: string;
+    time_slots: string[];
+    timezone_offset_minutes: number;
+  }) => {
+    setBulkScheduling(true);
+    try {
+      const res = await apiClient.bulkSchedulePublications(payload);
+      setBulkScheduleOpen(false);
+      setSelectedIds([]);
+      showToast(
+        `Đã xếp lịch ${res.scheduledPostsCount} bài theo khung giờ (${res.timeSlots.join(', ')}).`,
+        'success',
+      );
+      await Promise.all([fetchPosts(), refreshCounts()]);
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : 'Xếp lịch hàng loạt thất bại', 'error');
+    } finally {
+      setBulkScheduling(false);
     }
   };
 
@@ -627,7 +666,7 @@ export function DashboardPage() {
               key={post.id}
               post={post}
               selected={selectedSet.has(post.id)}
-              selectable={isQueuedPost(post)}
+              selectable={isSelectablePost(post)}
               onToggleSelect={toggleSelectPost}
               onOpen={(id) => navigate(`/posts/${id}`)}
               onQuickStatus={handleQuickStatus}
@@ -652,7 +691,7 @@ export function DashboardPage() {
               key={post.id}
               post={post}
               selected={selectedSet.has(post.id)}
-              selectable={isQueuedPost(post)}
+              selectable={isSelectablePost(post)}
               onToggleSelect={toggleSelectPost}
               onOpen={(id) => navigate(`/posts/${id}`)}
               onQuickStatus={handleQuickStatus}
@@ -718,11 +757,14 @@ export function DashboardPage() {
 
       <FloatingBulkActions
         selectedCount={selectedIds.length}
-        pageQueueCount={queuedPostsOnPage.length}
-        allPageSelected={allQueuedOnPageSelected}
-        deleting={deleting}
+        selectedQueueCount={selectedQueueIds.length}
+        pageSelectableCount={selectablePostsOnPage.length}
+        allPageSelected={allSelectableOnPageSelected}
+        showDeleteAllQueue={canShowQueueActions && activeQueueCount > 0}
+        deleting={deleting || bulkScheduling}
         onToggleSelectAll={toggleSelectAllOnPage}
         onClear={() => setSelectedIds([])}
+        onBulkSchedule={() => setBulkScheduleOpen(true)}
         onDeleteSelected={() => setConfirmMode('selected')}
         onDeleteAllQueue={() => setConfirmMode('all')}
         deleteAllLabel={
@@ -739,7 +781,7 @@ export function DashboardPage() {
           confirmMode === 'all'
             ? `Bạn có chắc chắn muốn xóa toàn bộ bài viết đang ở hàng đợi${isQueueStatusFilter(statusFilter) ? ` (${STATUS_LABELS[statusFilter]})` : ''
             }? Hành động này không thể hoàn tác.`
-            : `Bạn có chắc chắn muốn xóa ${selectedIds.length} bài viết đã chọn khỏi hàng đợi? Hành động này không thể hoàn tác.`
+            : `Bạn có chắc chắn muốn xóa ${selectedQueueIds.length} bài viết trong hàng đợi đã chọn? Hành động này không thể hoàn tác.`
         }
         confirmLabel="Xác nhận xóa"
         confirmVariant="danger"
@@ -761,6 +803,15 @@ export function DashboardPage() {
         loading={deleting}
         onConfirm={() => void handleConfirmDuplicateDelete()}
         onCancel={() => setPendingDuplicateDelete(null)}
+      />
+
+      <BulkScheduleModal
+        open={bulkScheduleOpen}
+        posts={orderedSelectedPosts}
+        submitting={bulkScheduling}
+        onClose={() => setBulkScheduleOpen(false)}
+        onError={(msg) => showToast(msg, 'error')}
+        onSubmit={handleBulkScheduleSubmit}
       />
 
       <Toast toast={toast} onClose={handleCloseToast} />

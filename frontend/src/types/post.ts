@@ -266,3 +266,18 @@ export interface SchedulePublicationPayload {
   scheduled_at?: string | null;
   status?: 'pending' | 'approved';
 }
+
+export interface BulkSchedulePublicationsPayload {
+  post_ids: string[];
+  platforms: SocialPlatform[];
+  start_date: string;
+  time_slots: string[];
+  timezone_offset_minutes: number;
+}
+
+export interface BulkSchedulePublicationsResponse {
+  scheduledPostsCount: number;
+  createdOrUpdatedCount: number;
+  scheduledTimes: string[];
+  timeSlots: string[];
+}

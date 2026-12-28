@@ -50,6 +50,22 @@ const schedulePublicationSchema = z.object({
   status: z.enum([PublicationStatus.pending, PublicationStatus.approved]).optional(),
 });
 
+const TIME_SLOT_REGEX = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+const bulkSchedulePublicationsSchema = z.object({
+  post_ids: z.array(z.string().uuid()).min(1, 'Cần chọn ít nhất 1 bài viết').max(100),
+  platforms: z.array(z.nativeEnum(SocialPlatform)).min(1, 'Cần chọn ít nhất 1 nền tảng').max(2),
+  start_date: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'start_date phải đúng định dạng YYYY-MM-DD')
+    .optional(),
+  time_slots: z
+    .array(z.string().regex(TIME_SLOT_REGEX, 'Khung giờ phải có định dạng HH:mm'))
+    .min(1, 'Cần chọn ít nhất 1 khung giờ')
+    .max(24),
+  timezone_offset_minutes: z.coerce.number().int().min(-840).max(840).optional(),
+});
+
 const publishThreadsNowSchema = z.object({
   social_account_id: z.string().uuid().optional(),
 });
@@ -131,6 +147,16 @@ export class PublicationsController {
       throw new BadRequestException(parsed.error.flatten());
     }
     return this.publicationsService.publishThreadsNow(postId, parsed.data.social_account_id);
+  }
+
+  @Post('publications/bulk-schedule')
+  @HttpCode(200)
+  async bulkSchedule(@Body() rawBody: unknown) {
+    const parsed = bulkSchedulePublicationsSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      throw new BadRequestException(parsed.error.flatten());
+    }
+    return this.publicationsService.bulkSchedulePublications(parsed.data);
   }
 
   @Post('publications/:id/retry')

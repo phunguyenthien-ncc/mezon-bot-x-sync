@@ -151,6 +151,44 @@ function PostActionMenu({
   );
 }
 
+function SelectCheckbox({
+  authorName,
+  checked,
+  onToggle,
+  padding,
+  stopPropagation = false,
+}: {
+  authorName: string;
+  checked: boolean;
+  onToggle: () => void;
+  padding: number;
+  stopPropagation?: boolean;
+}) {
+  return (
+    <label
+      onClick={stopPropagation ? (e) => e.stopPropagation() : undefined}
+      onKeyDown={stopPropagation ? (e) => e.stopPropagation() : undefined}
+      style={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding,
+        margin: -padding,
+        cursor: 'pointer',
+        flexShrink: 0,
+      }}
+    >
+      <input
+        type="checkbox"
+        aria-label={`Chọn bài viết của ${authorName}`}
+        checked={checked}
+        onChange={onToggle}
+        style={{ width: 20, height: 20, accentColor: 'var(--accent)', cursor: 'pointer', margin: 0 }}
+      />
+    </label>
+  );
+}
+
 export function PostListItem({
   post,
   selected,
@@ -181,17 +219,18 @@ export function PostListItem({
       tabIndex={0}
       role="button"
     >
-      <div className="post-item-left">
+      <div
+        className="post-item-left"
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => e.stopPropagation()}
+      >
         <span className="checkbox-slot">
           {selectable && (
-            <input
-              type="checkbox"
-              aria-label={`Chọn bài viết của ${post.authorName}`}
+            <SelectCheckbox
+              authorName={post.authorName}
               checked={selected}
-              onClick={(e) => e.stopPropagation()}
-              onKeyDown={(e) => e.stopPropagation()}
-              onChange={() => onToggleSelect(post.id)}
-              style={{ width: 15, height: 15, accentColor: 'var(--accent)', cursor: 'pointer', margin: 0 }}
+              onToggle={() => onToggleSelect(post.id)}
+              padding={8}
             />
           )}
         </span>
@@ -372,14 +411,12 @@ export function PostGridItem({
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
             {selectable && (
-              <input
-                type="checkbox"
-                aria-label={`Chọn bài viết của ${post.authorName}`}
+              <SelectCheckbox
+                authorName={post.authorName}
                 checked={selected}
-                onClick={(e) => e.stopPropagation()}
-                onKeyDown={(e) => e.stopPropagation()}
-                onChange={() => onToggleSelect(post.id)}
-                style={{ width: 15, height: 15, accentColor: 'var(--accent)', cursor: 'pointer' }}
+                onToggle={() => onToggleSelect(post.id)}
+                padding={6}
+                stopPropagation
               />
             )}
             <AuthorAvatar name={post.authorName} avatarUrl={post.authorAvatarUrl} size={26} />

@@ -1,12 +1,15 @@
-import { CheckSquare, Trash2, X } from 'lucide-react';
+import { CalendarClock, CheckSquare, Trash2, X } from 'lucide-react';
 
 interface FloatingBulkActionsProps {
   selectedCount: number;
-  pageQueueCount: number;
+  selectedQueueCount: number;
+  pageSelectableCount: number;
   allPageSelected: boolean;
+  showDeleteAllQueue: boolean;
   deleting: boolean;
   onToggleSelectAll: () => void;
   onClear: () => void;
+  onBulkSchedule: () => void;
   onDeleteSelected: () => void;
   onDeleteAllQueue: () => void;
   deleteAllLabel: string;
@@ -14,11 +17,14 @@ interface FloatingBulkActionsProps {
 
 export function FloatingBulkActions({
   selectedCount,
-  pageQueueCount,
+  selectedQueueCount,
+  pageSelectableCount,
   allPageSelected,
+  showDeleteAllQueue,
   deleting,
   onToggleSelectAll,
   onClear,
+  onBulkSchedule,
   onDeleteSelected,
   onDeleteAllQueue,
   deleteAllLabel,
@@ -30,7 +36,7 @@ export function FloatingBulkActions({
       <span className="dock-count">Đã chọn {selectedCount} bài</span>
       <span className="dock-divider" aria-hidden="true" />
 
-      {pageQueueCount > 0 && (
+      {pageSelectableCount > 0 && (
         <button
           type="button"
           className="btn btn-sm"
@@ -38,28 +44,42 @@ export function FloatingBulkActions({
           disabled={deleting}
         >
           <CheckSquare size={14} />
-          {allPageSelected ? 'Bỏ chọn trang này' : `Chọn cả trang (${pageQueueCount})`}
+          {allPageSelected ? 'Bỏ chọn trang này' : `Chọn cả trang (${pageSelectableCount})`}
         </button>
       )}
 
       <button
         type="button"
-        className="btn btn-sm btn-danger"
-        onClick={onDeleteSelected}
+        className="btn btn-sm btn-accent"
+        onClick={onBulkSchedule}
         disabled={deleting}
       >
-        <Trash2 size={14} />
-        Xóa đã chọn
+        <CalendarClock size={14} />
+        Duyệt & Hẹn giờ FB / Threads
       </button>
 
-      <button
-        type="button"
-        className="btn btn-sm btn-danger"
-        onClick={onDeleteAllQueue}
-        disabled={deleting}
-      >
-        {deleteAllLabel}
-      </button>
+      {selectedQueueCount > 0 && (
+        <button
+          type="button"
+          className="btn btn-sm btn-danger"
+          onClick={onDeleteSelected}
+          disabled={deleting}
+        >
+          <Trash2 size={14} />
+          Xóa đã chọn ({selectedQueueCount})
+        </button>
+      )}
+
+      {showDeleteAllQueue && (
+        <button
+          type="button"
+          className="btn btn-sm btn-danger"
+          onClick={onDeleteAllQueue}
+          disabled={deleting}
+        >
+          {deleteAllLabel}
+        </button>
+      )}
 
       <button
         type="button"
