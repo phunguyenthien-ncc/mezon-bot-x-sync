@@ -2110,7 +2110,30 @@ kbd {
 
 .media-actions {
   display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 6px;
+}
+
+.media-copy-hint {
+  flex: 1;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--text-muted);
+  background: var(--surface-secondary);
+  border: 1px dashed var(--border);
+  border-radius: 6px;
+  padding: 5px 7px;
+  line-height: 1.25;
+  user-select: none;
+}
+
+.media-copy-hint svg {
+  flex-shrink: 0;
+  color: var(--accent);
 }
 
 .lightbox-stage {
@@ -2143,6 +2166,16 @@ kbd {
   border-radius: 999px;
   font-size: 12.5px;
   border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.lightbox-copy-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: #cbd5e1;
+  padding-left: 8px;
+  border-left: 1px solid rgba(255, 255, 255, 0.18);
 }
 
 .lightbox-nav {

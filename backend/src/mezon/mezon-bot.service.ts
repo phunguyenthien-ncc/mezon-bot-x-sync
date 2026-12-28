@@ -1,4 +1,5 @@
 import {
+  forwardRef,
   Inject,
   Injectable,
   Logger,
@@ -100,7 +101,7 @@ export class MezonBotService implements OnApplicationBootstrap, OnModuleDestroy 
 
   constructor(
     @Inject(APP_CONFIG) private readonly config: AppConfig,
-    private readonly postsService: PostsService,
+    @Inject(forwardRef(() => PostsService)) private readonly postsService: PostsService,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -578,15 +579,17 @@ export class MezonBotService implements OnApplicationBootstrap, OnModuleDestroy 
   /**
    * Fetch and cache per-channel CDN signature via client.generateCDNSignature({ channel_id }).
    */
-  async getCdnSignature(channelId: string): Promise<string | null> {
+  async getCdnSignature(channelId: string, forceRefresh = false): Promise<string | null> {
     const trimmedChannelId = channelId?.trim();
     if (!trimmedChannelId || !this.client || !this.isConnected) {
       return null;
     }
 
-    const cached = this.cdnSignatureCache.get(trimmedChannelId);
-    if (cached && cached.expiresAt > Date.now()) {
-      return cached.signature;
+    if (!forceRefresh) {
+      const cached = this.cdnSignatureCache.get(trimmedChannelId);
+      if (cached && cached.expiresAt > Date.now()) {
+        return cached.signature;
+      }
     }
 
     const generateFn = (

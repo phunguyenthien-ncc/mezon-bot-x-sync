@@ -98,23 +98,19 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   return (await response.json()) as T;
 }
 
-export function buildMediaProxyUrl(
-  mediaUrl: string,
-  options?: { download?: boolean; filename?: string },
-): string {
-  const params = new URLSearchParams({ url: mediaUrl });
-  if (options?.download) {
-    params.set('download', '1');
-  }
-  if (options?.filename) {
-    params.set('filename', options.filename);
-  }
-  return `${API_BASE}/api/media/proxy?${params.toString()}`;
-}
-
 export const apiClient = {
   checkHealth(): Promise<HealthResponse> {
     return requestJson<HealthResponse>('/api/health');
+  },
+
+  signMediaUrl(
+    mediaUrl: string,
+    options?: { channelId?: string; refresh?: boolean },
+  ): Promise<{ url: string; signed: boolean }> {
+    const query = new URLSearchParams({ url: mediaUrl });
+    if (options?.channelId) query.set('channel_id', options.channelId);
+    if (options?.refresh) query.set('refresh', '1');
+    return requestJson<{ url: string; signed: boolean }>(`/api/media/sign?${query.toString()}`);
   },
 
   listPosts(params: ListPostsParams = {}): Promise<PostsListResponse> {

@@ -146,7 +146,7 @@ export function XWebIntentCard({
 
       <p className="text-muted" style={{ margin: '10px 0 0', fontSize: 12, lineHeight: 1.5 }}>
         {attachmentCount > 0
-          ? `Có ${attachmentCount} tệp đính kèm — hãy Copy PNG và dán (Ctrl+V) vào khung soạn X, sau đó xác nhận đã đăng bên dưới.`
+          ? `Có ${attachmentCount} tệp đính kèm — chuột phải vào ảnh chọn Copy image và dán (Ctrl+V) vào khung soạn X, sau đó xác nhận đã đăng bên dưới.`
           : 'Mở X không tự đánh dấu đã đăng — hãy xác nhận bên dưới sau khi bấm Post.'}
       </p>
 

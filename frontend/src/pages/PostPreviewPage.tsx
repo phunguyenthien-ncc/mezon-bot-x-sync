@@ -308,6 +308,7 @@ function PostPreviewContent({ id }: { id?: string }) {
               />
               <AttachmentsGrid
                 attachments={attachments}
+                mezonChannelId={post.mezonChannelId}
                 onNotify={(message, variant) => showToast(message, variant ?? 'info')}
               />
             </>

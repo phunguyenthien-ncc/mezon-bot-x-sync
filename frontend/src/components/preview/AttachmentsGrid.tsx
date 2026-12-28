@@ -1,52 +1,63 @@
 import {
-  Check,
   ChevronLeft,
   ChevronRight,
-  Copy,
   Download,
   FileText,
   Image as ImageIcon,
   Loader2,
   Maximize2,
+  MousePointerClick,
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { buildMediaProxyUrl } from '../../api/client';
+import { apiClient } from '../../api/client';
 import type { PostAttachment } from '../../types/post';
 import {
-  copyImageToClipboard,
   downloadAttachment,
   isImageAttachment,
+  isMezonCdnUrl,
 } from '../../utils/imageClipboard';
 import { DownloadAllButton } from '../DownloadAllButton';
 
 interface AttachmentsGridProps {
   attachments: PostAttachment[];
+  mezonChannelId?: string;
   onNotify?: (message: string, variant?: 'info' | 'success' | 'error') => void;
 }
 
-export function AttachmentsGrid({ attachments, onNotify }: AttachmentsGridProps) {
-  const [copyingSet, setCopyingSet] = useState<Set<number>>(() => new Set());
-  const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
+export function AttachmentsGrid({
+  attachments,
+  mezonChannelId,
+  onNotify,
+}: AttachmentsGridProps) {
   const [downloadingSet, setDownloadingSet] = useState<Set<number>>(() => new Set());
   const [brokenImages, setBrokenImages] = useState<Set<number>>(() => new Set());
+  const [resolvedUrls, setResolvedUrls] = useState<Record<number, string>>({});
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const copiedTimerRef = useRef<number | null>(null);
+  const retriedSignRef = useRef<Set<number>>(new Set());
+
+  const effectiveAttachments = useMemo(
+    () =>
+      attachments.map((att, idx) =>
+        resolvedUrls[idx] ? { ...att, url: resolvedUrls[idx] } : att,
+      ),
+    [attachments, resolvedUrls],
+  );
 
   const imageIndices = useMemo(
     () =>
-      attachments
+      effectiveAttachments
         .map((att, idx) => ({ att, idx }))
         .filter(({ att, idx }) => isImageAttachment(att) && !brokenImages.has(idx)),
-    [attachments, brokenImages],
+    [effectiveAttachments, brokenImages],
   );
 
   useEffect(() => {
-    return () => {
-      if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current);
-    };
-  }, []);
+    setResolvedUrls({});
+    setBrokenImages(new Set());
+    retriedSignRef.current.clear();
+  }, [attachments]);
 
   useEffect(() => {
     if (lightboxIndex === null) return;
@@ -80,39 +91,44 @@ export function AttachmentsGrid({ attachments, onNotify }: AttachmentsGridProps)
     );
   }
 
-  const handleCopy = async (attachment: PostAttachment, idx: number) => {
-    setErrorMsg(null);
-    setCopyingSet((prev) => new Set(prev).add(idx));
+  const refreshSignedUrl = async (rawUrl: string, idx: number): Promise<string | null> => {
+    if (!isMezonCdnUrl(rawUrl)) return null;
     try {
-      await copyImageToClipboard(attachment.url);
-      setCopiedIdx(idx);
-      onNotify?.(
-        `Đã sao chép ảnh "${attachment.filename}" dạng PNG. Bạn có thể dán (Ctrl+V) vào X.`,
-        'success',
-      );
-      if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current);
-      copiedTimerRef.current = window.setTimeout(() => {
-        setCopiedIdx((prev) => (prev === idx ? null : prev));
-      }, 2200);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Không thể sao chép ảnh vào Clipboard.';
-      setErrorMsg(msg);
-      onNotify?.(msg, 'error');
-    } finally {
-      setCopyingSet((prev) => {
-        const next = new Set(prev);
-        next.delete(idx);
-        return next;
+      const res = await apiClient.signMediaUrl(rawUrl, {
+        channelId: mezonChannelId,
+        refresh: true,
       });
+      if (res.signed && res.url && res.url !== rawUrl) {
+        setResolvedUrls((prev) => ({ ...prev, [idx]: res.url }));
+        return res.url;
+      }
+    } catch {
+      // Ignore refresh failure
     }
+    return null;
+  };
+
+  const handleImageError = (att: PostAttachment, idx: number) => {
+    if (isMezonCdnUrl(att.url) && !retriedSignRef.current.has(idx)) {
+      retriedSignRef.current.add(idx);
+      void refreshSignedUrl(att.url, idx).then((nextUrl) => {
+        if (!nextUrl) {
+          setBrokenImages((prev) => new Set(prev).add(idx));
+        }
+      });
+      return;
+    }
+    setBrokenImages((prev) => new Set(prev).add(idx));
   };
 
   const handleDownload = async (attachment: PostAttachment, idx: number) => {
     setErrorMsg(null);
     setDownloadingSet((prev) => new Set(prev).add(idx));
     try {
-      await downloadAttachment(attachment);
-      onNotify?.(`Đang tải xuống "${attachment.filename}".`, 'info');
+      await downloadAttachment(attachment, {
+        refreshUrl: () => refreshSignedUrl(attachment.url, idx),
+      });
+      onNotify?.(`Đang mở tải xuống "${attachment.filename}".`, 'info');
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Không thể tải tệp xuống.';
       setErrorMsg(msg);
@@ -138,12 +154,12 @@ export function AttachmentsGrid({ attachments, onNotify }: AttachmentsGridProps)
             Thư viện media ({attachments.length})
           </h2>
           <p className="section-subtitle">
-            Bấm ảnh để phóng to; dùng <strong>Copy PNG</strong> để dán trực tiếp vào khung soạn X.
+            Chuột phải vào ảnh → chọn <strong>Copy image</strong> để dán (Ctrl+V) trực tiếp vào khung soạn X; bấm ảnh để phóng to.
           </p>
         </div>
 
         <DownloadAllButton
-          attachments={attachments}
+          attachments={effectiveAttachments}
           onComplete={({ succeeded, failed }) => {
             onNotify?.(
               failed > 0
@@ -162,17 +178,14 @@ export function AttachmentsGrid({ attachments, onNotify }: AttachmentsGridProps)
       )}
 
       <div className="media-grid">
-        {attachments.map((att, idx) => {
+        {effectiveAttachments.map((att, idx) => {
           const isImg = isImageAttachment(att);
-          const proxySrc = buildMediaProxyUrl(att.url);
-          const isCopying = copyingSet.has(idx);
-          const isCopied = copiedIdx === idx;
           const isDownloading = downloadingSet.has(idx);
           const isBroken = brokenImages.has(idx);
           const imgListPos = imageIndices.findIndex((entry) => entry.idx === idx);
 
           return (
-            <div key={`${att.url}-${idx}`} className="media-card">
+            <div key={`${attachments[idx]?.url ?? att.url}-${idx}`} className="media-card">
               <div
                 className={`media-thumb${isImg && !isBroken ? ' clickable' : ''}`}
                 onClick={() => {
@@ -184,10 +197,11 @@ export function AttachmentsGrid({ attachments, onNotify }: AttachmentsGridProps)
                 {isImg && !isBroken ? (
                   <>
                     <img
-                      src={proxySrc}
+                      src={att.url}
                       alt={att.filename}
+                      title="Chuột phải → Copy image để sao chép; bấm để phóng to"
                       loading="lazy"
-                      onError={() => setBrokenImages((prev) => new Set(prev).add(idx))}
+                      onError={() => handleImageError(att, idx)}
                     />
                     <div className="media-hover-bar" onClick={(e) => e.stopPropagation()}>
                       <button
@@ -198,16 +212,6 @@ export function AttachmentsGrid({ attachments, onNotify }: AttachmentsGridProps)
                         onClick={() => imgListPos >= 0 && setLightboxIndex(imgListPos)}
                       >
                         <Maximize2 size={13} />
-                      </button>
-                      <button
-                        type="button"
-                        className="media-overlay-btn"
-                        title="Copy ảnh dạng PNG"
-                        aria-label={`Copy ${att.filename}`}
-                        onClick={() => void handleCopy(att, idx)}
-                        disabled={isCopying}
-                      >
-                        {isCopied ? <Check size={13} /> : <Copy size={13} />}
                       </button>
                     </div>
                   </>
@@ -225,22 +229,13 @@ export function AttachmentsGrid({ attachments, onNotify }: AttachmentsGridProps)
                 </div>
                 <div className="media-actions">
                   {isImg && (
-                    <button
-                      type="button"
-                      className={`btn btn-sm ${isCopied ? 'btn-success' : 'btn-accent'}`}
-                      style={{ flex: 1 }}
-                      onClick={() => void handleCopy(att, idx)}
-                      disabled={isCopying}
+                    <span
+                      className="media-copy-hint"
+                      title="Nhấn chuột phải vào ảnh phía trên rồi chọn Copy image (Sao chép hình ảnh)"
                     >
-                      {isCopying ? (
-                        <Loader2 size={13} className="spin" />
-                      ) : isCopied ? (
-                        <Check size={13} />
-                      ) : (
-                        <Copy size={13} />
-                      )}
-                      {isCopied ? 'Đã copy' : 'Copy PNG'}
-                    </button>
+                      <MousePointerClick size={12} />
+                      Chuột phải → Copy image
+                    </span>
                   )}
 
                   <button
@@ -286,21 +281,18 @@ export function AttachmentsGrid({ attachments, onNotify }: AttachmentsGridProps)
 
           <div className="lightbox-stage" onClick={(e) => e.stopPropagation()}>
             <img
-              src={buildMediaProxyUrl(activeLightbox.att.url)}
+              src={activeLightbox.att.url}
               alt={activeLightbox.att.filename}
+              title="Chuột phải → Copy image để sao chép ảnh"
               className="lightbox-img"
             />
             <div className="lightbox-bar">
               <span>
                 {activeLightbox.att.filename} ({(lightboxIndex ?? 0) + 1}/{imageIndices.length})
               </span>
-              <button
-                type="button"
-                className="btn btn-sm btn-accent"
-                onClick={() => void handleCopy(activeLightbox.att, activeLightbox.idx)}
-              >
-                <Copy size={13} /> Copy PNG
-              </button>
+              <span className="lightbox-copy-hint">
+                <MousePointerClick size={13} /> Chuột phải vào ảnh → Copy image
+              </span>
               <button
                 type="button"
                 className="btn btn-sm btn-ghost btn-icon"

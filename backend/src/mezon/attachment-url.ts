@@ -198,12 +198,14 @@ export function appendCdnSignature(rawUrl: string, signature?: string | null): s
     return trimmedUrl;
   }
 
-  // Existing query is a bare signature (no key=value pairs) -> replace with fresh signature
-  if (!rawQuery.includes('=')) {
+  // Existing query is a bare signature (e.g. "1798255294-abc..." even with trailing base64 "=" padding)
+  if (!rawQuery.includes('=') || /^\d{10,}-/.test(rawQuery)) {
     return `${baseUrl}?${cleanSig}`;
   }
 
-  return `${trimmedUrl}&${cleanSig}`;
+  // Replace trailing bare signature appended after key=value query params if present
+  const parts = rawQuery.split('&').filter((part) => part && !/^\d{10,}-/.test(part));
+  return `${baseUrl}?${parts.join('&')}&${cleanSig}`;
 }
 
 export function stripQueryString(url: string): string {

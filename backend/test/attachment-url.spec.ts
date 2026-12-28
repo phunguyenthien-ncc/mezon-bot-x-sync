@@ -44,10 +44,22 @@ describe('Mezon attachment-url utilities', () => {
       appendCdnSignature('https://cdn.mezon.ai/1cc4b10198401000/img.png', sig),
     ).toBe(`https://cdn.mezon.ai/1cc4b10198401000/img.png?${sig}`);
 
-    // Replace old bare signature
+    // Replace old bare signature (including raw base64 "=" or URL-encoded "%3D" padding)
     expect(
       appendCdnSignature('https://cdn.mezon.ai/1cc4b10198401000/img.png?1798010000-old', sig),
     ).toBe(`https://cdn.mezon.ai/1cc4b10198401000/img.png?${sig}`);
+    expect(
+      appendCdnSignature(
+        'https://cdn.mezon.ai/1d74ac4d76401000/2136664133037199364_image.png?1798255294-MHjNThGxlgmDFPf/kByx2G2J6Sp2h7RqJ8MsRtebNuY=',
+        sig,
+      ),
+    ).toBe(`https://cdn.mezon.ai/1d74ac4d76401000/2136664133037199364_image.png?${sig}`);
+    expect(
+      appendCdnSignature(
+        'https://cdn.mezon.ai/1d74ac4d76401000/2136664133037199364_image.png?1798255294-MHjNThGxlgmDFPf%2FkByx2G2J6Sp2h7RqJ8MsRtebNuY%3D',
+        sig,
+      ),
+    ).toBe(`https://cdn.mezon.ai/1d74ac4d76401000/2136664133037199364_image.png?${sig}`);
 
     // Append with & when existing key=value query params exist
     expect(
