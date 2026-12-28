@@ -1,6 +1,6 @@
-import { AlertTriangle, ArrowLeft, Check, Edit3, Eye, Loader2 } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Check, Edit3, Eye, Loader2, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { apiClient } from '../api/client';
 import { PostStatusActions } from '../components/actions/PostStatusActions';
 import { XWebIntentCard } from '../components/actions/XWebIntentCard';
@@ -34,6 +34,7 @@ export function PostPreviewPage() {
 }
 
 function PostPreviewContent({ id }: { id?: string }) {
+  const navigate = useNavigate();
   const { refreshCounts, refreshNonce } = useWorkspace();
   const [post, setPost] = useState<Post | null>(null);
   const [finalContent, setFinalContent] = useState('');
@@ -50,6 +51,7 @@ function PostPreviewContent({ id }: { id?: string }) {
   const [pendingStatusAction, setPendingStatusAction] = useState<'posted' | 'ignored' | null>(
     null,
   );
+  const [confirmDuplicateDelete, setConfirmDuplicateDelete] = useState(false);
   const [updatingStatus, setUpdatingStatus] = useState(false);
   const [draftState, setDraftState] = useState<{
     status: DraftSaveStatus;
@@ -206,6 +208,22 @@ function PostPreviewContent({ id }: { id?: string }) {
     }
   };
 
+  const handleConfirmDuplicateDelete = async () => {
+    if (!id || !post) return;
+    try {
+      setUpdatingStatus(true);
+      await apiClient.deletePost(id);
+      void refreshCounts();
+      navigate(post.isDuplicate ? '/?duplicate=true' : '/', { replace: true });
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Không thể xóa bài viết trùng lặp.';
+      showToast(message, 'error');
+    } finally {
+      setUpdatingStatus(false);
+    }
+  };
+
   return (
     <div style={{ maxWidth: 1120, margin: '0 auto' }}>
       <header className="calm-header" style={{ marginBottom: 16 }}>
@@ -215,6 +233,15 @@ function PostPreviewContent({ id }: { id?: string }) {
           <StatusBadge status={post.status} />
           {post.isDuplicate && <DuplicateBadge />}
           <span className="post-time">· {formatDateTime(post.createdAt)}</span>
+          <button
+            type="button"
+            className="btn btn-sm btn-danger"
+            onClick={() => setConfirmDuplicateDelete(true)}
+            disabled={updatingStatus}
+            title="Đánh dấu bài viết này là trùng lặp và xóa vĩnh viễn"
+          >
+            <Trash2 size={13} /> Trùng lặp & Xóa
+          </button>
         </div>
 
         <div className="doc-header-right" style={{ fontSize: 12.5 }}>
@@ -396,6 +423,17 @@ function PostPreviewContent({ id }: { id?: string }) {
         loading={updatingStatus}
         onConfirm={() => void handleConfirmStatusUpdate()}
         onCancel={() => setPendingStatusAction(null)}
+      />
+
+      <ConfirmDialog
+        open={confirmDuplicateDelete}
+        title="Đánh dấu trùng lặp & Xóa bài viết?"
+        description="Bài viết này sẽ bị xóa vĩnh viễn khỏi hệ thống và không thể hoàn tác."
+        confirmLabel="Xác nhận xóa"
+        confirmVariant="danger"
+        loading={updatingStatus}
+        onConfirm={() => void handleConfirmDuplicateDelete()}
+        onCancel={() => setConfirmDuplicateDelete(false)}
       />
 
       <Toast toast={toast} onClose={handleCloseToast} />

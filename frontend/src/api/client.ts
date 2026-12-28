@@ -178,6 +178,12 @@ export const apiClient = {
     });
   },
 
+  deletePost(id: string): Promise<{ deleted: boolean; id: string }> {
+    return requestJson<{ deleted: boolean; id: string }>(`/api/posts/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+  },
+
   listContacts(): Promise<MezonContact[]> {
     return requestJson<MezonContact[]>('/api/contacts');
   },

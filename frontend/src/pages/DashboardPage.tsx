@@ -88,6 +88,7 @@ export function DashboardPage() {
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [confirmMode, setConfirmMode] = useState<'selected' | 'all' | null>(null);
+  const [pendingDuplicateDelete, setPendingDuplicateDelete] = useState<Post | null>(null);
   const [deleting, setDeleting] = useState(false);
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -147,7 +148,7 @@ export function DashboardPage() {
         page,
         limit: PAGE_LIMIT,
         status: statusFilter === 'all' ? undefined : statusFilter,
-        isDuplicate: onlyDuplicates ? true : undefined,
+        isDuplicate: onlyDuplicates ? true : false,
         search: debouncedSearch || undefined,
         sort: sortBy,
       });
@@ -247,6 +248,25 @@ export function DashboardPage() {
       }
     } catch (err: unknown) {
       showToast(err instanceof Error ? err.message : 'Xóa hàng loạt thất bại', 'error');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const handleConfirmDuplicateDelete = async () => {
+    if (!pendingDuplicateDelete) return;
+    setDeleting(true);
+    try {
+      await apiClient.deletePost(pendingDuplicateDelete.id);
+      setPendingDuplicateDelete(null);
+      showToast('Đã đánh dấu trùng lặp và xóa bài viết.', 'success');
+      if (page > 1 && posts.length <= 1) {
+        setPage((p) => Math.max(1, p - 1));
+      } else {
+        await Promise.all([fetchPosts(), refreshCounts()]);
+      }
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : 'Không thể xóa bài viết trùng lặp', 'error');
     } finally {
       setDeleting(false);
     }
@@ -477,6 +497,7 @@ export function DashboardPage() {
               onToggleSelect={toggleSelectPost}
               onOpen={(id) => navigate(`/posts/${id}`)}
               onQuickStatus={handleQuickStatus}
+              onMarkDuplicateDelete={(p) => setPendingDuplicateDelete(p)}
               onCopyText={handleCopyText}
               onDownloadComplete={(msg) => showToast(msg, 'info')}
             />
@@ -501,6 +522,7 @@ export function DashboardPage() {
               onToggleSelect={toggleSelectPost}
               onOpen={(id) => navigate(`/posts/${id}`)}
               onQuickStatus={handleQuickStatus}
+              onMarkDuplicateDelete={(p) => setPendingDuplicateDelete(p)}
               onCopyText={handleCopyText}
               onDownloadComplete={(msg) => showToast(msg, 'info')}
             />
@@ -590,6 +612,21 @@ export function DashboardPage() {
         loading={deleting}
         onConfirm={() => void handleBulkDeleteConfirm()}
         onCancel={() => setConfirmMode(null)}
+      />
+
+      <ConfirmDialog
+        open={pendingDuplicateDelete !== null}
+        title="Đánh dấu trùng lặp & Xóa bài viết?"
+        description={
+          pendingDuplicateDelete
+            ? `Bài viết của ${pendingDuplicateDelete.authorName} sẽ được đánh dấu là trùng lặp và xóa vĩnh viễn khỏi hệ thống.`
+            : ''
+        }
+        confirmLabel="Xác nhận xóa"
+        confirmVariant="danger"
+        loading={deleting}
+        onConfirm={() => void handleConfirmDuplicateDelete()}
+        onCancel={() => setPendingDuplicateDelete(null)}
       />
 
       <Toast toast={toast} onClose={handleCloseToast} />

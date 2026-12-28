@@ -1,5 +1,13 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Inject,
+  Injectable,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
 import { PublicationStatus, SocialAccount, SocialPlatform } from '@prisma/client';
+import { decryptToken, encryptToken } from '../common/token-crypto';
+import { APP_CONFIG, type AppConfig } from '../config/app-config';
 import { PrismaService } from '../prisma/prisma.service';
 
 export interface SafeSocialAccount {
@@ -39,7 +47,10 @@ export interface SchedulePublicationInput {
 
 @Injectable()
 export class PublicationsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() @Inject(APP_CONFIG) private readonly config?: AppConfig,
+  ) {}
 
   toSafeAccount(account: SocialAccount): SafeSocialAccount {
     return {
@@ -69,6 +80,11 @@ export class PublicationsService {
       throw new BadRequestException('token_expires_at không hợp lệ');
     }
 
+    const encryptedToken = encryptToken(
+      input.access_token.trim(),
+      this.config?.tokenEncryptionKey,
+    );
+
     const saved = await this.prisma.socialAccount.upsert({
       where: {
         platform_externalId: {
@@ -80,13 +96,13 @@ export class PublicationsService {
         platform: input.platform,
         accountName: input.account_name.trim(),
         externalId: input.external_id.trim(),
-        accessToken: input.access_token.trim(),
+        accessToken: encryptedToken,
         tokenExpiresAt,
         isActive: input.is_active ?? true,
       },
       update: {
         accountName: input.account_name.trim(),
-        accessToken: input.access_token.trim(),
+        accessToken: encryptedToken,
         tokenExpiresAt,
         ...(input.is_active !== undefined ? { isActive: input.is_active } : {}),
       },
@@ -110,16 +126,32 @@ export class PublicationsService {
       throw new BadRequestException('token_expires_at không hợp lệ');
     }
 
+    const encryptedToken =
+      input.access_token !== undefined
+        ? encryptToken(input.access_token.trim(), this.config?.tokenEncryptionKey)
+        : undefined;
+
     const updated = await this.prisma.socialAccount.update({
       where: { id },
       data: {
         ...(input.account_name !== undefined ? { accountName: input.account_name.trim() } : {}),
-        ...(input.access_token !== undefined ? { accessToken: input.access_token.trim() } : {}),
+        ...(encryptedToken !== undefined ? { accessToken: encryptedToken } : {}),
         ...(tokenExpiresAt !== undefined ? { tokenExpiresAt } : {}),
         ...(input.is_active !== undefined ? { isActive: input.is_active } : {}),
       },
     });
     return this.toSafeAccount(updated);
+  }
+
+  async getDecryptedAccountToken(accountId: string): Promise<string> {
+    const account = await this.prisma.socialAccount.findUnique({
+      where: { id: accountId },
+      select: { accessToken: true },
+    });
+    if (!account) {
+      throw new NotFoundException(`Không tìm thấy social account ${accountId}`);
+    }
+    return decryptToken(account.accessToken, this.config?.tokenEncryptionKey);
   }
 
   async listPublicationsForPost(postId: string) {

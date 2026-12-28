@@ -398,4 +398,11 @@ export class PostsService {
     this.logger.log(`Bulk deleted ${result.count} queued post(s)`);
     return { deletedCount: result.count };
   }
+
+  async deletePost(id: string): Promise<{ deleted: boolean; id: string }> {
+    await this.getPostById(id);
+    await this.prisma.post.delete({ where: { id } });
+    this.logger.log(`Deleted post ${id}`);
+    return { deleted: true, id };
+  }
 }
