@@ -266,6 +266,7 @@ export class PostsService {
         take: query.limit,
         include: {
           alarm: true,
+          publications: true,
           duplicateOf: {
             select: { id: true, authorName: true, createdAt: true },
           },
@@ -310,6 +311,7 @@ export class PostsService {
       where: { id },
       include: {
         alarm: true,
+        publications: true,
         duplicateOf: {
           select: { id: true, authorName: true, rawContent: true, createdAt: true },
         },

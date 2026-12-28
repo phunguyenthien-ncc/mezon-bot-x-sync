@@ -110,6 +110,7 @@ describe('MezonBotService !post prefix command', () => {
       mezonChannelId: '111111111111111111',
       authorMezonId: '222222222222222222',
       authorName: 'Phu',
+      authorAvatarUrl: null,
       rawContent: 'Bài viết cũ cần đồng bộ sang X 🚀',
       attachments: [],
     });
@@ -159,6 +160,7 @@ describe('MezonBotService !post prefix command', () => {
       mezonChannelId: '111111111111111111',
       authorMezonId: '222222222222222222',
       authorName: 'Phu NCC',
+      authorAvatarUrl: null,
       rawContent: 'Bài viết có ảnh trong cache',
       attachments: [
         { url: 'https://cdn.mezon.ai/cached.png', mime_type: 'image/png', filename: 'cached.png' },
@@ -235,6 +237,7 @@ describe('MezonBotService !post prefix command', () => {
       mezonChannelId: '111111111111111111',
       authorMezonId: '222222222222222222',
       authorName: 'An',
+      authorAvatarUrl: null,
       rawContent: 'tét',
       attachments: [
         {
@@ -308,6 +311,7 @@ describe('MezonBotService !post prefix command', () => {
       mezonChannelId: '2072976348904689664',
       authorMezonId: '1950583386749800448',
       authorName: 'luc.huynhtan',
+      authorAvatarUrl: null,
       rawContent: 'tét',
       attachments: [
         {
