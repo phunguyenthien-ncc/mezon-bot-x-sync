@@ -46,6 +46,7 @@ export interface Post {
   postedAt: string | null;
   alarm?: PostAlarm | null;
   duplicateOf?: PostDuplicateRef | null;
+  publications?: PostPublication[];
 }
 
 export type PostSortOption =
@@ -205,4 +206,59 @@ export interface BulkAssignFixedAlarmsPayload {
   contact_id?: string | null;
   target_mezon_user_id: string;
   target_username: string;
+}
+
+export type SocialPlatform = 'facebook' | 'threads';
+
+export type PublicationStatus = 'pending' | 'approved' | 'publishing' | 'published' | 'failed';
+
+export interface SocialAccount {
+  id: string;
+  platform: SocialPlatform;
+  accountName: string;
+  externalId: string;
+  hasToken: boolean;
+  tokenExpiresAt: string | null;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UpsertSocialAccountPayload {
+  platform: SocialPlatform;
+  account_name: string;
+  external_id: string;
+  access_token: string;
+  token_expires_at?: string | null;
+  is_active?: boolean;
+}
+
+export interface UpdateSocialAccountPayload {
+  account_name?: string;
+  access_token?: string;
+  token_expires_at?: string | null;
+  is_active?: boolean;
+}
+
+export interface PostPublication {
+  id: string;
+  postId: string;
+  socialAccountId: string | null;
+  platform: SocialPlatform;
+  status: PublicationStatus;
+  scheduledAt: string | null;
+  retryCount: number;
+  lastError: string | null;
+  externalPostId: string | null;
+  externalUrl: string | null;
+  publishedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SchedulePublicationPayload {
+  platform: SocialPlatform;
+  social_account_id?: string | null;
+  scheduled_at?: string | null;
+  status?: 'pending' | 'approved';
 }

@@ -11,14 +11,20 @@ import type {
   MezonContact,
   Post,
   PostAlarm,
+  PostPublication,
   PostsListResponse,
+  SchedulePublicationPayload,
+  SocialAccount,
+  SocialPlatform,
   SummarizePostPayload,
   SummarizePostResponse,
   UpdateClanInviteSettingsPayload,
   UpdateFixedAlarmPayload,
   UpdatePostPayload,
+  UpdateSocialAccountPayload,
   UpsertAlarmPayload,
   UpsertContactPayload,
+  UpsertSocialAccountPayload,
 } from '../types/post';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '');
@@ -235,5 +241,47 @@ export const apiClient = {
     return requestJson<{ sent: boolean }>(`/api/fixed-alarms/${encodeURIComponent(id)}/test-dm`, {
       method: 'POST',
     });
+  },
+
+  listSocialAccounts(platform?: SocialPlatform): Promise<SocialAccount[]> {
+    const qs = platform ? `?platform=${encodeURIComponent(platform)}` : '';
+    return requestJson<SocialAccount[]>(`/api/social-accounts${qs}`);
+  },
+
+  upsertSocialAccount(payload: UpsertSocialAccountPayload): Promise<SocialAccount> {
+    return requestJson<SocialAccount>('/api/social-accounts', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  updateSocialAccount(id: string, payload: UpdateSocialAccountPayload): Promise<SocialAccount> {
+    return requestJson<SocialAccount>(`/api/social-accounts/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  listPostPublications(postId: string): Promise<PostPublication[]> {
+    return requestJson<PostPublication[]>(`/api/posts/${encodeURIComponent(postId)}/publications`);
+  },
+
+  schedulePostPublication(
+    postId: string,
+    payload: SchedulePublicationPayload,
+  ): Promise<PostPublication> {
+    return requestJson<PostPublication>(`/api/posts/${encodeURIComponent(postId)}/publications`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  retryPublication(publicationId: string): Promise<PostPublication> {
+    return requestJson<PostPublication>(
+      `/api/publications/${encodeURIComponent(publicationId)}/retry`,
+      {
+        method: 'POST',
+      },
+    );
   },
 };

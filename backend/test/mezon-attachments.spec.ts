@@ -48,6 +48,7 @@ describe('MezonBotService attachments extraction (MX-05)', () => {
       mezonChannelId: '111111111111111111',
       authorMezonId: '222222222222222222',
       authorName: 'Phu',
+      authorAvatarUrl: null,
       rawContent: '',
       attachments: [
         { url: 'https://cdn.mezon.ai/a.png', mime_type: 'image/png', filename: 'a.png' },

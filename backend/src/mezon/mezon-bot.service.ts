@@ -1010,7 +1010,7 @@ export class MezonBotService implements OnApplicationBootstrap, OnModuleDestroy 
       return null;
     }
 
-    const user = this.client.users.get(trimmedId);
+    const user = this.client.users?.get?.(trimmedId);
     const raw = user as unknown as
       | {
           clan_avatar?: unknown;
