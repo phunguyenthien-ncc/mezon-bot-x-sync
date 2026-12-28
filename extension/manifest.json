@@ -1,0 +1,35 @@
+{
+  "manifest_version": 3,
+  "name": "Mezon → X Sync Helper",
+  "version": "1.0.0",
+  "description": "Tự động đính kèm ảnh từ Mezon CDN vào khung soạn X và hỗ trợ Copy ảnh 1-click không qua server proxy.",
+  "permissions": ["tabs"],
+  "host_permissions": [
+    "https://cdn.mezon.ai/*",
+    "https://cdn.komu.vn/*",
+    "https://x.com/*",
+    "https://twitter.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "http://localhost/*",
+        "http://127.0.0.1/*",
+        "https://mezon-x-sync.vercel.app/*"
+      ],
+      "js": ["content-app.js"],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://x.com/*",
+        "https://twitter.com/*"
+      ],
+      "js": ["content-x.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

@@ -14,6 +14,7 @@ export function AppTopbar({ onOpenMobileMenu }: AppTopbarProps) {
 
   const isDetail = location.pathname.startsWith('/posts/');
   const isScheduleSettings = location.pathname === '/schedule-settings';
+  const isSocialAccounts = location.pathname === '/social-accounts';
   const searchParams = new URLSearchParams(location.search);
   const statusParam = searchParams.get('status') as PostStatus | null;
   const dupParam = searchParams.get('duplicate') === 'true';
@@ -23,6 +24,8 @@ export function AppTopbar({ onOpenMobileMenu }: AppTopbarProps) {
     subCrumb = 'Biên tập & Xem trước';
   } else if (isScheduleSettings) {
     subCrumb = 'Lịch nhắc cố định';
+  } else if (isSocialAccounts) {
+    subCrumb = 'Tài khoản mạng xã hội';
   } else if (dupParam) {
     subCrumb = 'Rà soát trùng lặp';
   } else if (statusParam && STATUS_LABELS[statusParam]) {

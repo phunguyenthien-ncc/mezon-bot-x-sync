@@ -46,6 +46,7 @@ export interface Post {
   postedAt: string | null;
   alarm?: PostAlarm | null;
   duplicateOf?: PostDuplicateRef | null;
+  publications?: PostPublication[];
 }
 
 export type PostSortOption =
@@ -73,6 +74,8 @@ export interface PostsListResponse {
   statusCounts?: PostStatusCounts;
 }
 
+export type PostPlatformFilter = 'all' | 'x' | SocialPlatform;
+
 export interface ListPostsParams {
   page?: number;
   limit?: number;
@@ -80,6 +83,8 @@ export interface ListPostsParams {
   isDuplicate?: boolean;
   search?: string;
   sort?: PostSortOption;
+  platform?: 'x' | SocialPlatform;
+  publicationStatus?: PublicationStatus;
 }
 
 export interface UpdatePostPayload {
@@ -205,4 +210,74 @@ export interface BulkAssignFixedAlarmsPayload {
   contact_id?: string | null;
   target_mezon_user_id: string;
   target_username: string;
+}
+
+export type SocialPlatform = 'facebook' | 'threads';
+
+export type PublicationStatus = 'pending' | 'approved' | 'publishing' | 'published' | 'failed';
+
+export interface SocialAccount {
+  id: string;
+  platform: SocialPlatform;
+  accountName: string;
+  externalId: string;
+  hasToken: boolean;
+  tokenExpiresAt: string | null;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UpsertSocialAccountPayload {
+  platform: SocialPlatform;
+  account_name: string;
+  external_id: string;
+  access_token: string;
+  token_expires_at?: string | null;
+  is_active?: boolean;
+}
+
+export interface UpdateSocialAccountPayload {
+  account_name?: string;
+  access_token?: string;
+  token_expires_at?: string | null;
+  is_active?: boolean;
+}
+
+export interface PostPublication {
+  id: string;
+  postId: string;
+  socialAccountId: string | null;
+  platform: SocialPlatform;
+  status: PublicationStatus;
+  scheduledAt: string | null;
+  retryCount: number;
+  lastError: string | null;
+  externalPostId: string | null;
+  externalUrl: string | null;
+  publishedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SchedulePublicationPayload {
+  platform: SocialPlatform;
+  social_account_id?: string | null;
+  scheduled_at?: string | null;
+  status?: 'pending' | 'approved';
+}
+
+export interface BulkSchedulePublicationsPayload {
+  post_ids: string[];
+  platforms: SocialPlatform[];
+  start_date: string;
+  time_slots: string[];
+  timezone_offset_minutes: number;
+}
+
+export interface BulkSchedulePublicationsResponse {
+  scheduledPostsCount: number;
+  createdOrUpdatedCount: number;
+  scheduledTimes: string[];
+  timeSlots: string[];
 }

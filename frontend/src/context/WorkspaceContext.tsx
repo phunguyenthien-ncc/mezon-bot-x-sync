@@ -70,11 +70,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const refreshCounts = useCallback(async () => {
     try {
       const [allR, pendingR, scheduledR, postedR, ignoredR, dupR] = await Promise.all([
-        apiClient.listPosts({ limit: 1 }),
-        apiClient.listPosts({ limit: 1, status: 'pending' }),
-        apiClient.listPosts({ limit: 1, status: 'scheduled' }),
-        apiClient.listPosts({ limit: 1, status: 'posted' }),
-        apiClient.listPosts({ limit: 1, status: 'ignored' }),
+        apiClient.listPosts({ limit: 1, isDuplicate: false }),
+        apiClient.listPosts({ limit: 1, status: 'pending', isDuplicate: false }),
+        apiClient.listPosts({ limit: 1, status: 'scheduled', isDuplicate: false }),
+        apiClient.listPosts({ limit: 1, status: 'posted', isDuplicate: false }),
+        apiClient.listPosts({ limit: 1, status: 'ignored', isDuplicate: false }),
         apiClient.listPosts({ limit: 1, isDuplicate: true }),
       ]);
       setCounts({

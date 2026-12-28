@@ -119,6 +119,47 @@ export class MediaService {
     this.fetchFn = fetch;
   }
 
+  async signMediaUrl(
+    rawUrl: string,
+    options?: {
+      channelId?: string;
+      forceRefresh?: boolean;
+      getCdnSignature?: (channelId: string, forceRefresh?: boolean) => Promise<string | null>;
+    },
+  ): Promise<{ url: string; signed: boolean }> {
+    const validated = validateProxyUrl(rawUrl);
+    const normalized = validated.toString();
+    if (!isMezonCdnHost(validated.hostname)) {
+      return { url: normalized, signed: false };
+    }
+
+    const channelId =
+      extractChannelIdFromMezonCdnUrl(normalized) || options?.channelId?.trim() || '';
+    if (!channelId) {
+      return { url: normalized, signed: false };
+    }
+
+    const getCdnSignature =
+      options?.getCdnSignature ??
+      (this.mezonBotService
+        ? (chId: string, force?: boolean) => this.mezonBotService!.getCdnSignature(chId, force)
+        : undefined);
+
+    if (!getCdnSignature) {
+      return { url: normalized, signed: false };
+    }
+
+    const freshSignature = await getCdnSignature(channelId, options?.forceRefresh);
+    if (!freshSignature) {
+      return { url: normalized, signed: false };
+    }
+
+    return {
+      url: appendCdnSignature(normalized, freshSignature),
+      signed: true,
+    };
+  }
+
   async fetchMedia(
     rawUrl: string,
     deps?: {

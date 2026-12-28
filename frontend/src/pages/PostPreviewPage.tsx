@@ -1,7 +1,8 @@
-import { AlertTriangle, ArrowLeft, Check, Edit3, Eye, Loader2 } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Check, Edit3, Eye, Loader2, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { apiClient } from '../api/client';
+import { MultiPlatformPublishCard } from '../components/actions/MultiPlatformPublishCard';
 import { PostStatusActions } from '../components/actions/PostStatusActions';
 import { XWebIntentCard } from '../components/actions/XWebIntentCard';
 import { AlarmPanel } from '../components/alarm/AlarmPanel';
@@ -15,7 +16,8 @@ import { PreviewEditor, type DraftSaveStatus } from '../components/preview/Previ
 import { UrlAttachmentBox } from '../components/preview/UrlAttachmentBox';
 import { EmptyState } from '../components/ui/EmptyState';
 import { DetailStudioSkeleton } from '../components/ui/Skeleton';
-import { AuthorAvatar, DuplicateBadge, StatusBadge } from '../components/ui/StatusBadge';
+import { PlatformBadgesRow } from '../components/ui/PlatformPublicationBadges';
+import { AuthorAvatar, DuplicateBadge } from '../components/ui/StatusBadge';
 import { useWorkspace } from '../context/WorkspaceContext';
 import type {
   Post,
@@ -34,6 +36,7 @@ export function PostPreviewPage() {
 }
 
 function PostPreviewContent({ id }: { id?: string }) {
+  const navigate = useNavigate();
   const { refreshCounts, refreshNonce } = useWorkspace();
   const [post, setPost] = useState<Post | null>(null);
   const [finalContent, setFinalContent] = useState('');
@@ -50,6 +53,7 @@ function PostPreviewContent({ id }: { id?: string }) {
   const [pendingStatusAction, setPendingStatusAction] = useState<'posted' | 'ignored' | null>(
     null,
   );
+  const [confirmDuplicateDelete, setConfirmDuplicateDelete] = useState(false);
   const [updatingStatus, setUpdatingStatus] = useState(false);
   const [draftState, setDraftState] = useState<{
     status: DraftSaveStatus;
@@ -206,15 +210,40 @@ function PostPreviewContent({ id }: { id?: string }) {
     }
   };
 
+  const handleConfirmDuplicateDelete = async () => {
+    if (!id || !post) return;
+    try {
+      setUpdatingStatus(true);
+      await apiClient.deletePost(id);
+      void refreshCounts();
+      navigate(post.isDuplicate ? '/?duplicate=true' : '/', { replace: true });
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Không thể xóa bài viết trùng lặp.';
+      showToast(message, 'error');
+    } finally {
+      setUpdatingStatus(false);
+    }
+  };
+
   return (
-    <div style={{ maxWidth: 1120, margin: '0 auto' }}>
+    <div style={{ width: '100%' }}>
       <header className="calm-header" style={{ marginBottom: 16 }}>
         <div className="doc-header-left">
           <AuthorAvatar name={post.authorName} avatarUrl={post.authorAvatarUrl} size={30} />
           <strong style={{ fontSize: 15 }}>{post.authorName}</strong>
-          <StatusBadge status={post.status} />
+          <PlatformBadgesRow xStatus={post.status} publications={post.publications} />
           {post.isDuplicate && <DuplicateBadge />}
           <span className="post-time">· {formatDateTime(post.createdAt)}</span>
+          <button
+            type="button"
+            className="btn btn-sm btn-danger"
+            onClick={() => setConfirmDuplicateDelete(true)}
+            disabled={updatingStatus}
+            title="Đánh dấu bài viết này là trùng lặp và xóa vĩnh viễn"
+          >
+            <Trash2 size={13} /> Trùng lặp & Xóa
+          </button>
         </div>
 
         <div className="doc-header-right" style={{ fontSize: 12.5 }}>
@@ -308,6 +337,7 @@ function PostPreviewContent({ id }: { id?: string }) {
               />
               <AttachmentsGrid
                 attachments={attachments}
+                mezonChannelId={post.mezonChannelId}
                 onNotify={(message, variant) => showToast(message, variant ?? 'info')}
               />
             </>
@@ -334,13 +364,31 @@ function PostPreviewContent({ id }: { id?: string }) {
             clanInviteUrl={clanInviteUrl}
             clanInvitePrefix={clanInvitePrefix}
             attachmentCount={attachments.length}
+            attachments={attachments}
+            mezonChannelId={post.mezonChannelId}
             isDuplicate={post.isDuplicate}
-            onOpened={() => {
+            onOpened={(_url, meta) => {
               setHasOpenedX(true);
-              showToast(
-                'Đã mở khung soạn thảo X. Sau khi bấm Post trên X, hãy nhấn "Đánh dấu đã đăng".',
-                'info',
-              );
+              if (meta?.autoAttachedCount && meta.autoAttachedCount > 0) {
+                const failedNote =
+                  meta.failedCount && meta.failedCount > 0
+                    ? ` (${meta.failedCount} ảnh không tải được từ CDN)`
+                    : '';
+                showToast(
+                  `Đã mở X và tự đính kèm ${meta.autoAttachedCount} ảnh${failedNote}. Sau khi bấm Post trên X, hãy nhấn "Đánh dấu đã đăng".`,
+                  meta.failedCount && meta.failedCount > 0 ? 'info' : 'success',
+                );
+              } else if (meta?.failedCount && meta.failedCount > 0) {
+                showToast(
+                  `Đã mở X nhưng ${meta.failedCount} ảnh không tải được qua Extension — hãy Copy ảnh hoặc chuột phải dán vào X.`,
+                  'error',
+                );
+              } else {
+                showToast(
+                  'Đã mở khung soạn thảo X. Sau khi bấm Post trên X, hãy nhấn "Đánh dấu đã đăng".',
+                  'info',
+                );
+              }
             }}
           />
 
@@ -358,6 +406,17 @@ function PostPreviewContent({ id }: { id?: string }) {
             authorName={post.authorName}
             onSave={saveAlarm}
             disabled={isPosted || isIgnored}
+          />
+
+          <MultiPlatformPublishCard
+            postId={post.id}
+            content={finalContent}
+            attachments={attachments}
+            publications={post.publications ?? []}
+            onPublicationsChange={(nextPubs) =>
+              setPost((current) => (current ? { ...current, publications: nextPubs } : current))
+            }
+            onNotify={(message, variant) => showToast(message, variant ?? 'info')}
           />
         </div>
       </div>
@@ -386,6 +445,17 @@ function PostPreviewContent({ id }: { id?: string }) {
         loading={updatingStatus}
         onConfirm={() => void handleConfirmStatusUpdate()}
         onCancel={() => setPendingStatusAction(null)}
+      />
+
+      <ConfirmDialog
+        open={confirmDuplicateDelete}
+        title="Đánh dấu trùng lặp & Xóa bài viết?"
+        description="Bài viết này sẽ bị xóa vĩnh viễn khỏi hệ thống và không thể hoàn tác."
+        confirmLabel="Xác nhận xóa"
+        confirmVariant="danger"
+        loading={updatingStatus}
+        onConfirm={() => void handleConfirmDuplicateDelete()}
+        onCancel={() => setConfirmDuplicateDelete(false)}
       />
 
       <Toast toast={toast} onClose={handleCloseToast} />

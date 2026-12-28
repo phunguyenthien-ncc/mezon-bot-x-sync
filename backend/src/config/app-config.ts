@@ -8,6 +8,16 @@ export interface LlmConfig {
   model: string;
 }
 
+export interface FacebookConfig {
+  pageId: string;
+  pageAccessToken: string;
+}
+
+export interface ThreadsConfig {
+  userId: string;
+  longLivedToken: string;
+}
+
 export interface AppConfig {
   port: number;
   appPublicUrl: string;
@@ -23,6 +33,9 @@ export interface AppConfig {
     commandPrefix: string;
   };
   llm: LlmConfig | null;
+  facebook?: FacebookConfig | null;
+  threads?: ThreadsConfig | null;
+  tokenEncryptionKey?: string | null;
 }
 
 const mezonId = z.string().regex(/^\d{15,20}$/, 'must be a numeric Mezon ID');
@@ -55,6 +68,14 @@ const envSchema = z.object({
   LLM_BASE_URL: z.string().url('must be a valid URL').optional(),
   LLM_API_KEY: z.string().optional(),
   LLM_MODEL: z.string().optional(),
+  FB_PAGE_ID: z.string().optional(),
+  FB_PAGE_ACCESS_TOKEN: z.string().optional(),
+  THREADS_USER_ID: z.string().optional(),
+  THREADS_LONG_LIVED_TOKEN: z.string().optional(),
+  TOKEN_ENCRYPTION_KEY: z
+    .string()
+    .min(16, 'must be at least 16 characters')
+    .optional(),
 });
 
 type EnvValues = z.infer<typeof envSchema>;
@@ -91,6 +112,9 @@ export function loadAppConfig(env: NodeJS.ProcessEnv): AppConfig {
       commandPrefix: values.MEZON_COMMAND_PREFIX,
     },
     llm: readLlmConfig(values),
+    facebook: readFacebookConfig(values),
+    threads: readThreadsConfig(values),
+    tokenEncryptionKey: values.TOKEN_ENCRYPTION_KEY ?? null,
   };
 }
 
@@ -115,6 +139,30 @@ function readLlmConfig(values: EnvValues): LlmConfig | null {
   if (baseUrl || apiKey || model) {
     throw new Error(
       'LLM_BASE_URL, LLM_API_KEY, and LLM_MODEL must all be set or all left empty',
+    );
+  }
+  return null;
+}
+
+function readFacebookConfig(values: EnvValues): FacebookConfig | null {
+  const { FB_PAGE_ID: pageId, FB_PAGE_ACCESS_TOKEN: pageAccessToken } = values;
+  if (pageId && pageAccessToken) {
+    return { pageId, pageAccessToken };
+  }
+  if (pageId || pageAccessToken) {
+    throw new Error('FB_PAGE_ID and FB_PAGE_ACCESS_TOKEN must both be set or both left empty');
+  }
+  return null;
+}
+
+function readThreadsConfig(values: EnvValues): ThreadsConfig | null {
+  const { THREADS_USER_ID: userId, THREADS_LONG_LIVED_TOKEN: longLivedToken } = values;
+  if (userId && longLivedToken) {
+    return { userId, longLivedToken };
+  }
+  if (userId || longLivedToken) {
+    throw new Error(
+      'THREADS_USER_ID and THREADS_LONG_LIVED_TOKEN must both be set or both left empty',
     );
   }
   return null;

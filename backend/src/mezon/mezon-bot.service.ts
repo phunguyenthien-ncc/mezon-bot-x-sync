@@ -1,4 +1,5 @@
 import {
+  forwardRef,
   Inject,
   Injectable,
   Logger,
@@ -33,6 +34,25 @@ export interface FixedAlarmDmPayload {
   note?: string | null;
 }
 
+export interface PublishFailureAlertPayload {
+  channelId: string;
+  authorMezonId: string;
+  authorName: string;
+  postId: string;
+  platform: string;
+  retryCount: number;
+  errorMessage: string;
+}
+
+export interface TokenRefreshAlertPayload {
+  platform: string;
+  accountName: string;
+  externalId: string;
+  tokenExpiresAt: Date | null;
+  errorMessage: string;
+  targetMezonUserIds?: string[];
+}
+
 interface CachedChannelMessage {
   text: string;
   attachments: PostAttachment[];
@@ -41,6 +61,7 @@ interface CachedChannelMessage {
 interface CachedCdnSignature {
   signature: string;
   expiresAt: number;
+  fetchedAt: number;
 }
 
 interface PendingCoalescedEvent {
@@ -82,6 +103,7 @@ const REPLY_RETRY_DELAY_MS = 300;
 const MAX_PARENT_CHAIN_DEPTH = 3;
 const CDN_SIG_FALLBACK_TTL_MS = 30 * 60_000;
 const CDN_SIG_SAFETY_MARGIN_MS = 5 * 60_000;
+const CDN_SIG_FORCE_REFRESH_COOLDOWN_MS = 10_000;
 const USER_AVATAR_CACHE_TTL_MS = 24 * 60 * 60_000;
 
 @Injectable()
@@ -91,6 +113,7 @@ export class MezonBotService implements OnApplicationBootstrap, OnModuleDestroy 
   private readonly pendingEvents = new Map<string, PendingCoalescedEvent>();
   private readonly processedMessages = new Map<string, number>();
   private readonly cdnSignatureCache = new Map<string, CachedCdnSignature>();
+  private readonly inFlightSignatures = new Map<string, Promise<string | null>>();
   private readonly userAvatarCache = new Map<string, { url: string | null; expiresAt: number }>();
   private client: MezonClient | null = null;
   private isConnected = false;
@@ -100,8 +123,8 @@ export class MezonBotService implements OnApplicationBootstrap, OnModuleDestroy 
 
   constructor(
     @Inject(APP_CONFIG) private readonly config: AppConfig,
-    private readonly postsService: PostsService,
-  ) {}
+    @Inject(forwardRef(() => PostsService)) private readonly postsService: PostsService,
+  ) { }
 
   onApplicationBootstrap(): void {
     if (!this.config.mezon.botId || !this.config.mezon.token) {
@@ -119,6 +142,7 @@ export class MezonBotService implements OnApplicationBootstrap, OnModuleDestroy 
     }
     this.pendingEvents.clear();
     this.cdnSignatureCache.clear();
+    this.inFlightSignatures.clear();
 
     try {
       this.client?.closeSocket();
@@ -134,6 +158,7 @@ export class MezonBotService implements OnApplicationBootstrap, OnModuleDestroy 
     const client = new MezonClient({ botId, token, host, port, useSSL: true });
     this.client = client;
     this.cdnSignatureCache.clear();
+    this.inFlightSignatures.clear();
 
     client.onChannelMessage((event) => {
       this.captureAvatarFromEvent(event);
@@ -541,11 +566,11 @@ export class MezonBotService implements OnApplicationBootstrap, OnModuleDestroy 
     event: ChannelMessage,
     outcome:
       | {
-          status: 'saved' | 'duplicate_id';
-          postId: string;
-          isDuplicateContent: boolean;
-          attachmentCount: number;
-        }
+        status: 'saved' | 'duplicate_id';
+        postId: string;
+        isDuplicateContent: boolean;
+        attachmentCount: number;
+      }
       | { status: 'error' },
   ): Promise<void> {
     if (!this.client || !this.isConnected) return;
@@ -578,15 +603,24 @@ export class MezonBotService implements OnApplicationBootstrap, OnModuleDestroy 
   /**
    * Fetch and cache per-channel CDN signature via client.generateCDNSignature({ channel_id }).
    */
-  async getCdnSignature(channelId: string): Promise<string | null> {
+  async getCdnSignature(channelId: string, forceRefresh = false): Promise<string | null> {
     const trimmedChannelId = channelId?.trim();
     if (!trimmedChannelId || !this.client || !this.isConnected) {
       return null;
     }
 
+    const now = Date.now();
     const cached = this.cdnSignatureCache.get(trimmedChannelId);
-    if (cached && cached.expiresAt > Date.now()) {
-      return cached.signature;
+    if (cached && cached.expiresAt > now) {
+      if (!forceRefresh || now - cached.fetchedAt < CDN_SIG_FORCE_REFRESH_COOLDOWN_MS) {
+        return cached.signature;
+      }
+    }
+
+    // Deduplicate concurrent signature requests for the same channelId (e.g. 10 images failing at once)
+    const inFlight = this.inFlightSignatures.get(trimmedChannelId);
+    if (inFlight) {
+      return inFlight;
     }
 
     const generateFn = (
@@ -599,23 +633,34 @@ export class MezonBotService implements OnApplicationBootstrap, OnModuleDestroy 
       return null;
     }
 
-    try {
-      const response = await this.withTimeout(
-        generateFn.call(this.client, { channel_id: trimmedChannelId }),
-        SDK_FETCH_TIMEOUT_MS,
-      );
-      const signature = response?.signature?.trim();
-      if (!signature) return null;
+    const requestPromise = (async (): Promise<string | null> => {
+      try {
+        const response = await this.withTimeout(
+          generateFn.call(this.client, { channel_id: trimmedChannelId }),
+          SDK_FETCH_TIMEOUT_MS,
+        );
+        const signature = response?.signature?.trim();
+        if (!signature) return null;
 
-      const expiresAt = this.computeSignatureExpiry(signature);
-      this.cdnSignatureCache.set(trimmedChannelId, { signature, expiresAt });
-      return signature;
-    } catch (error) {
-      this.logger.warn(
-        `Failed to generate CDN signature for channel ${trimmedChannelId}: ${describeError(error)}`,
-      );
-      return null;
-    }
+        const fetchedAt = Date.now();
+        const expiresAt = this.computeSignatureExpiry(signature);
+        this.cdnSignatureCache.set(trimmedChannelId, { signature, expiresAt, fetchedAt });
+        return signature;
+      } catch (error) {
+        this.logger.warn(
+          `Failed to generate CDN signature for channel ${trimmedChannelId}: ${describeError(error)}`,
+        );
+        return null;
+      }
+    })();
+
+    this.inFlightSignatures.set(trimmedChannelId, requestPromise);
+    void requestPromise.finally(() => {
+      if (this.inFlightSignatures.get(trimmedChannelId) === requestPromise) {
+        this.inFlightSignatures.delete(trimmedChannelId);
+      }
+    });
+    return requestPromise;
   }
 
   private computeSignatureExpiry(signature: string): number {
@@ -1007,14 +1052,14 @@ export class MezonBotService implements OnApplicationBootstrap, OnModuleDestroy 
       return null;
     }
 
-    const user = this.client.users.get(trimmedId);
+    const user = this.client.users?.get?.(trimmedId);
     const raw = user as unknown as
       | {
-          clan_avatar?: unknown;
-          avartar?: unknown;
-          avatar?: unknown;
-          avatar_url?: unknown;
-        }
+        clan_avatar?: unknown;
+        avartar?: unknown;
+        avatar?: unknown;
+        avatar_url?: unknown;
+      }
       | undefined;
 
     const candidates = [raw?.clan_avatar, raw?.avartar, raw?.avatar, raw?.avatar_url];
@@ -1063,5 +1108,121 @@ export class MezonBotService implements OnApplicationBootstrap, OnModuleDestroy 
       );
       return false;
     }
+  }
+
+  async sendPublishFailureAlert(payload: PublishFailureAlertPayload): Promise<boolean> {
+    if (!this.client || !this.isConnected) {
+      this.logger.warn(
+        `Mezon is not connected; cannot send publish failure alert for post ${payload.postId} (${payload.platform})`,
+      );
+      return false;
+    }
+
+    const previewUrl = `${this.config.appPublicUrl}/posts/${payload.postId}`;
+    const platformLabel = payload.platform.toUpperCase();
+    const cleanError =
+      payload.errorMessage.length > 240
+        ? `${payload.errorMessage.slice(0, 237)}...`
+        : payload.errorMessage;
+    const mentionLabel = `@${payload.authorName || payload.authorMezonId}`;
+    const text =
+      `🚨 Đăng bài tự động lên ${platformLabel} thất bại (sau ${payload.retryCount} lần thử) ${mentionLabel}\n` +
+      `❌ Lý do: ${cleanError}\n` +
+      `🔗 Kiểm tra & bấm Retry: ${previewUrl}`;
+
+    try {
+      const channel = await this.client.channels.fetch(payload.channelId);
+      if (channel) {
+        const mentionStart = text.indexOf(mentionLabel);
+        await channel.send(
+          { t: text },
+          mentionStart >= 0 && payload.authorMezonId
+            ? [
+                {
+                  user_id: payload.authorMezonId,
+                  s: mentionStart,
+                  e: mentionStart + mentionLabel.length,
+                },
+              ]
+            : undefined,
+        );
+        this.logger.log(
+          `Sent publish failure alert to channel ${payload.channelId} for post ${payload.postId} (${payload.platform})`,
+        );
+        return true;
+      }
+    } catch (error) {
+      this.logger.warn(
+        `Channel alert failed for post ${payload.postId}, falling back to DM: ${describeError(error)}`,
+      );
+    }
+
+    try {
+      const user = await this.client.users.fetch(payload.authorMezonId);
+      if (!user) return false;
+      await user.sendDM({ t: text });
+      return true;
+    } catch (error) {
+      this.logger.error(
+        `Failed to send publish failure alert for post ${payload.postId}: ${describeError(error)}`,
+      );
+      return false;
+    }
+  }
+
+  async sendTokenRefreshAlert(payload: TokenRefreshAlertPayload): Promise<boolean> {
+    if (!this.client || !this.isConnected) {
+      this.logger.warn(
+        `Mezon is not connected; cannot send token refresh alert for ${payload.accountName} (${payload.platform})`,
+      );
+      return false;
+    }
+
+    const platformLabel = payload.platform.toUpperCase();
+    const expiryLine = payload.tokenExpiresAt
+      ? `\n⏳ Hạn token hiện tại: ${payload.tokenExpiresAt.toISOString()}`
+      : '';
+    const cleanError =
+      payload.errorMessage.length > 240
+        ? `${payload.errorMessage.slice(0, 237)}...`
+        : payload.errorMessage;
+    const text =
+      `⚠️ Cảnh báo làm mới Token ${platformLabel} thất bại!\n` +
+      `👤 Tài khoản: ${payload.accountName} (ID: ${payload.externalId})${expiryLine}\n` +
+      `❌ Lý do: ${cleanError}\n` +
+      `🔗 Vui lòng cập nhật lại token trong quản lý tài khoản: ${this.config.appPublicUrl}`;
+
+    const primaryChannelId = this.config.mezon.listenChannelIds[0];
+    if (primaryChannelId) {
+      try {
+        const channel = await this.client.channels.fetch(primaryChannelId);
+        if (channel) {
+          await channel.send({ t: text });
+          this.logger.log(
+            `Sent token refresh alert to channel ${primaryChannelId} for ${payload.accountName} (${payload.platform})`,
+          );
+          return true;
+        }
+      } catch (error) {
+        this.logger.warn(
+          `Channel token refresh alert failed, falling back to DM: ${describeError(error)}`,
+        );
+      }
+    }
+
+    const targets = (payload.targetMezonUserIds ?? []).filter(Boolean);
+    let anySent = false;
+    for (const userId of targets) {
+      try {
+        const user = await this.client.users.fetch(userId);
+        if (user) {
+          await user.sendDM({ t: text });
+          anySent = true;
+        }
+      } catch (error) {
+        this.logger.warn(`Failed to send token refresh DM to ${userId}: ${describeError(error)}`);
+      }
+    }
+    return anySent;
   }
 }

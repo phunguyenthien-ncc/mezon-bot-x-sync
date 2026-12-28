@@ -3,6 +3,8 @@ import type {
   BulkCreateFixedAlarmsPayload,
   BulkDeleteQueuePayload,
   BulkDeleteQueueResponse,
+  BulkSchedulePublicationsPayload,
+  BulkSchedulePublicationsResponse,
   ClanInviteSettings,
   CreateFixedAlarmPayload,
   FixedAlarm,
@@ -11,14 +13,20 @@ import type {
   MezonContact,
   Post,
   PostAlarm,
+  PostPublication,
   PostsListResponse,
+  SchedulePublicationPayload,
+  SocialAccount,
+  SocialPlatform,
   SummarizePostPayload,
   SummarizePostResponse,
   UpdateClanInviteSettingsPayload,
   UpdateFixedAlarmPayload,
   UpdatePostPayload,
+  UpdateSocialAccountPayload,
   UpsertAlarmPayload,
   UpsertContactPayload,
+  UpsertSocialAccountPayload,
 } from '../types/post';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '');
@@ -98,23 +106,19 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   return (await response.json()) as T;
 }
 
-export function buildMediaProxyUrl(
-  mediaUrl: string,
-  options?: { download?: boolean; filename?: string },
-): string {
-  const params = new URLSearchParams({ url: mediaUrl });
-  if (options?.download) {
-    params.set('download', '1');
-  }
-  if (options?.filename) {
-    params.set('filename', options.filename);
-  }
-  return `${API_BASE}/api/media/proxy?${params.toString()}`;
-}
-
 export const apiClient = {
   checkHealth(): Promise<HealthResponse> {
     return requestJson<HealthResponse>('/api/health');
+  },
+
+  signMediaUrl(
+    mediaUrl: string,
+    options?: { channelId?: string; refresh?: boolean },
+  ): Promise<{ url: string; signed: boolean }> {
+    const query = new URLSearchParams({ url: mediaUrl });
+    if (options?.channelId) query.set('channel_id', options.channelId);
+    if (options?.refresh) query.set('refresh', '1');
+    return requestJson<{ url: string; signed: boolean }>(`/api/media/sign?${query.toString()}`);
   },
 
   listPosts(params: ListPostsParams = {}): Promise<PostsListResponse> {
@@ -130,6 +134,12 @@ export const apiClient = {
     }
     if (params.sort) {
       query.set('sort', params.sort);
+    }
+    if (params.platform) {
+      query.set('platform', params.platform);
+    }
+    if (params.publicationStatus) {
+      query.set('publication_status', params.publicationStatus);
     }
     const qs = query.toString();
     return requestJson<PostsListResponse>(`/api/posts${qs ? `?${qs}` : ''}`);
@@ -173,6 +183,12 @@ export const apiClient = {
     return requestJson<BulkDeleteQueueResponse>('/api/posts/bulk-delete', {
       method: 'POST',
       body: JSON.stringify(payload),
+    });
+  },
+
+  deletePost(id: string): Promise<{ deleted: boolean; id: string }> {
+    return requestJson<{ deleted: boolean; id: string }>(`/api/posts/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
     });
   },
 
@@ -238,6 +254,75 @@ export const apiClient = {
   testFixedAlarmDm(id: string): Promise<{ sent: boolean }> {
     return requestJson<{ sent: boolean }>(`/api/fixed-alarms/${encodeURIComponent(id)}/test-dm`, {
       method: 'POST',
+    });
+  },
+
+  listSocialAccounts(platform?: SocialPlatform): Promise<SocialAccount[]> {
+    const qs = platform ? `?platform=${encodeURIComponent(platform)}` : '';
+    return requestJson<SocialAccount[]>(`/api/social-accounts${qs}`);
+  },
+
+  upsertSocialAccount(payload: UpsertSocialAccountPayload): Promise<SocialAccount> {
+    return requestJson<SocialAccount>('/api/social-accounts', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  updateSocialAccount(id: string, payload: UpdateSocialAccountPayload): Promise<SocialAccount> {
+    return requestJson<SocialAccount>(`/api/social-accounts/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  deleteSocialAccount(id: string): Promise<{ deleted: boolean; id: string }> {
+    return requestJson<{ deleted: boolean; id: string }>(
+      `/api/social-accounts/${encodeURIComponent(id)}`,
+      {
+        method: 'DELETE',
+      },
+    );
+  },
+
+  listPostPublications(postId: string): Promise<PostPublication[]> {
+    return requestJson<PostPublication[]>(`/api/posts/${encodeURIComponent(postId)}/publications`);
+  },
+
+  schedulePostPublication(
+    postId: string,
+    payload: SchedulePublicationPayload,
+  ): Promise<PostPublication> {
+    return requestJson<PostPublication>(`/api/posts/${encodeURIComponent(postId)}/publications`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  retryPublication(publicationId: string): Promise<PostPublication> {
+    return requestJson<PostPublication>(
+      `/api/publications/${encodeURIComponent(publicationId)}/retry`,
+      {
+        method: 'POST',
+      },
+    );
+  },
+
+  publishPublicationNow(publicationId: string): Promise<PostPublication> {
+    return requestJson<PostPublication>(
+      `/api/publications/${encodeURIComponent(publicationId)}/publish-now`,
+      {
+        method: 'POST',
+      },
+    );
+  },
+
+  bulkSchedulePublications(
+    payload: BulkSchedulePublicationsPayload,
+  ): Promise<BulkSchedulePublicationsResponse> {
+    return requestJson<BulkSchedulePublicationsResponse>('/api/publications/bulk-schedule', {
+      method: 'POST',
+      body: JSON.stringify(payload),
     });
   },
 };

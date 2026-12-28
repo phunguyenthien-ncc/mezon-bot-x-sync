@@ -1,6 +1,5 @@
 import { Eye, Link2, Monitor, Moon, Smartphone, Sun } from 'lucide-react';
 import { Fragment, useState } from 'react';
-import { buildMediaProxyUrl } from '../../api/client';
 import type { PostAttachment } from '../../types/post';
 import { isImageAttachment } from '../../utils/imageClipboard';
 import { resolveXWebIntentParts } from '../../utils/xWebIntent';
@@ -177,7 +176,7 @@ export function LiveXPreview({
               {images.map((img, idx) => (
                 <img
                   key={`${img.url}-${idx}`}
-                  src={buildMediaProxyUrl(img.url)}
+                  src={img.url}
                   alt={img.filename}
                   loading="lazy"
                 />
