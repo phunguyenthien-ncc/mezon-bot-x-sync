@@ -7,6 +7,7 @@ import {
   Image as ImageIcon,
   Link2,
   MoreHorizontal,
+  Trash2,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { Post } from '../../types/post';
@@ -22,6 +23,7 @@ export interface PostCardProps {
   onToggleSelect: (id: string) => void;
   onOpen: (id: string) => void;
   onQuickStatus: (id: string, status: 'posted' | 'ignored') => void;
+  onMarkDuplicateDelete?: (post: Post) => void;
   onCopyText: (text: string) => void;
   onDownloadComplete: (msg: string) => void;
 }
@@ -30,8 +32,9 @@ function PostActionMenu({
   post,
   onOpen,
   onQuickStatus,
+  onMarkDuplicateDelete,
   onCopyText,
-}: Pick<PostCardProps, 'post' | 'onOpen' | 'onQuickStatus' | 'onCopyText'>) {
+}: Pick<PostCardProps, 'post' | 'onOpen' | 'onQuickStatus' | 'onMarkDuplicateDelete' | 'onCopyText'>) {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement | null>(null);
 
@@ -127,6 +130,20 @@ function PostActionMenu({
               <Ban size={14} /> Bỏ qua bài viết
             </button>
           )}
+
+          {onMarkDuplicateDelete && (
+            <button
+              type="button"
+              className="popover-item danger"
+              role="menuitem"
+              onClick={() => {
+                setOpen(false);
+                onMarkDuplicateDelete(post);
+              }}
+            >
+              <Trash2 size={14} /> Đánh dấu trùng & Xóa
+            </button>
+          )}
         </div>
       )}
     </div>
@@ -140,6 +157,7 @@ export function PostListItem({
   onToggleSelect,
   onOpen,
   onQuickStatus,
+  onMarkDuplicateDelete,
   onCopyText,
 }: PostCardProps) {
   const attachments = Array.isArray(post.attachments) ? post.attachments : [];
@@ -280,6 +298,18 @@ export function PostListItem({
             </button>
           )}
 
+          {post.isDuplicate && onMarkDuplicateDelete && (
+            <button
+              type="button"
+              className="btn btn-sm btn-danger"
+              onClick={() => onMarkDuplicateDelete(post)}
+              title="Đánh dấu trùng lặp và xóa bài viết này"
+            >
+              <Trash2 size={13} />
+              <span>Xóa trùng</span>
+            </button>
+          )}
+
           <button
             type="button"
             className="btn btn-sm post-open-pill"
@@ -293,6 +323,7 @@ export function PostListItem({
             post={post}
             onOpen={onOpen}
             onQuickStatus={onQuickStatus}
+            onMarkDuplicateDelete={onMarkDuplicateDelete}
             onCopyText={onCopyText}
           />
         </div>
@@ -308,6 +339,7 @@ export function PostGridItem({
   onToggleSelect,
   onOpen,
   onQuickStatus,
+  onMarkDuplicateDelete,
   onCopyText,
 }: PostCardProps) {
   const attachments = Array.isArray(post.attachments) ? post.attachments : [];
@@ -359,6 +391,7 @@ export function PostGridItem({
             post={post}
             onOpen={onOpen}
             onQuickStatus={onQuickStatus}
+            onMarkDuplicateDelete={onMarkDuplicateDelete}
             onCopyText={onCopyText}
           />
         </div>

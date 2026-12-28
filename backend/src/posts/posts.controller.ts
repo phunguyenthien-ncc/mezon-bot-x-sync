@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   Optional,
@@ -146,6 +147,11 @@ export class PostsController {
     }
 
     return this.postsService.updatePost(id, parsed.data);
+  }
+
+  @Delete(':id')
+  async remove(@Param('id', new ParseUUIDPipe()) id: string) {
+    return this.postsService.deletePost(id);
   }
 
   @Post(':id/summarize')

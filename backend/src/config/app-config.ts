@@ -35,6 +35,7 @@ export interface AppConfig {
   llm: LlmConfig | null;
   facebook?: FacebookConfig | null;
   threads?: ThreadsConfig | null;
+  tokenEncryptionKey?: string | null;
 }
 
 const mezonId = z.string().regex(/^\d{15,20}$/, 'must be a numeric Mezon ID');
@@ -71,6 +72,10 @@ const envSchema = z.object({
   FB_PAGE_ACCESS_TOKEN: z.string().optional(),
   THREADS_USER_ID: z.string().optional(),
   THREADS_LONG_LIVED_TOKEN: z.string().optional(),
+  TOKEN_ENCRYPTION_KEY: z
+    .string()
+    .min(16, 'must be at least 16 characters')
+    .optional(),
 });
 
 type EnvValues = z.infer<typeof envSchema>;
@@ -109,6 +114,7 @@ export function loadAppConfig(env: NodeJS.ProcessEnv): AppConfig {
     llm: readLlmConfig(values),
     facebook: readFacebookConfig(values),
     threads: readThreadsConfig(values),
+    tokenEncryptionKey: values.TOKEN_ENCRYPTION_KEY ?? null,
   };
 }
 
