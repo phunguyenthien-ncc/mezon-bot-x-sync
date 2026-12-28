@@ -1,4 +1,9 @@
 import type { PostAttachment } from '../types/post';
+import {
+  ExtensionFetchError,
+  fetchImageViaExtension,
+  isMezonExtensionInstalled,
+} from './extensionBridge';
 
 const IMAGE_EXT_REGEX = /\.(png|jpe?g|webp|gif|bmp|avif|svg)$/i;
 const MEZON_CDN_HOSTS = new Set(['cdn.mezon.ai', 'cdn.komu.vn']);
@@ -7,11 +12,15 @@ export interface CopyImageOptions {
   imgElement?: HTMLImageElement | null;
   fetchImpl?: typeof fetch;
   refreshUrl?: () => Promise<string | null>;
+  useExtension?: boolean;
+  filename?: string;
+  mimeType?: string;
 }
 
 export interface DownloadAttachmentOptions {
   fetchImpl?: typeof fetch;
   refreshUrl?: () => Promise<string | null>;
+  useExtension?: boolean;
 }
 
 function stripQueryAndHash(raw: string): string {
@@ -131,11 +140,50 @@ async function fetchDirectResponse(
   return response;
 }
 
+async function fetchViaExtensionWithRetry(
+  sourceUrl: string,
+  options: { filename?: string; mimeType?: string; refreshUrl?: () => Promise<string | null> },
+): Promise<Blob> {
+  try {
+    const res = await fetchImageViaExtension(sourceUrl, {
+      filename: options.filename,
+      mimeType: options.mimeType,
+    });
+    return res.blob;
+  } catch (err) {
+    if (
+      err instanceof ExtensionFetchError &&
+      (err.status === 401 || err.status === 403) &&
+      options.refreshUrl
+    ) {
+      const refreshed = await options.refreshUrl().catch(() => null);
+      if (refreshed && refreshed !== sourceUrl) {
+        const retryRes = await fetchImageViaExtension(refreshed, {
+          filename: options.filename,
+          mimeType: options.mimeType,
+        });
+        return retryRes.blob;
+      }
+    }
+    throw err;
+  }
+}
+
 async function resolvePngBlobForCopy(
   sourceUrl: string,
   options: CopyImageOptions,
 ): Promise<Blob> {
-  const { imgElement, fetchImpl = fetch, refreshUrl } = options;
+  const { imgElement, fetchImpl = fetch, refreshUrl, useExtension, filename, mimeType } = options;
+
+  // Extension path: bypasses cdn.mezon.ai CORS without server proxy
+  if (useExtension && isMezonExtensionInstalled() && isMezonCdnUrl(sourceUrl)) {
+    const rawBlob = await fetchViaExtensionWithRetry(sourceUrl, {
+      filename,
+      mimeType,
+      refreshUrl,
+    });
+    return rawBlob.type === 'image/png' ? rawBlob : await convertBlobToPng(rawBlob);
+  }
 
   // Fast path: reuse already-loaded <img> in memory (0 extra network requests)
   if (imgElement && imgElement.complete && imgElement.naturalWidth > 0) {
@@ -239,6 +287,30 @@ export async function downloadAttachment(
   const fetchImpl = options.fetchImpl ?? fetch;
   const filename = attachment.filename?.trim() || 'attachment';
 
+  const triggerBlobDownload = (blob: Blob) => {
+    const objectUrl = URL.createObjectURL(blob);
+    try {
+      const link = document.createElement('a');
+      link.href = objectUrl;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+    } finally {
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    }
+  };
+
+  if (options.useExtension && isMezonExtensionInstalled() && isMezonCdnUrl(attachment.url)) {
+    const blob = await fetchViaExtensionWithRetry(attachment.url, {
+      filename,
+      mimeType: attachment.mime_type,
+      refreshUrl: options.refreshUrl,
+    });
+    triggerBlobDownload(blob);
+    return;
+  }
+
   try {
     let response = await fetchImpl(attachment.url);
     if ((response.status === 401 || response.status === 403) && options.refreshUrl) {
@@ -253,17 +325,7 @@ export async function downloadAttachment(
     }
 
     const blob = await response.blob();
-    const objectUrl = URL.createObjectURL(blob);
-    try {
-      const link = document.createElement('a');
-      link.href = objectUrl;
-      link.download = filename;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-    } finally {
-      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
-    }
+    triggerBlobDownload(blob);
   } catch (err) {
     // If direct fetch is blocked by CORS (e.g. cdn.mezon.ai without Access-Control-Allow-Origin),
     // fall back to opening the signed CDN URL directly so the user can save without a server proxy.

@@ -1,4 +1,6 @@
 import type { PostAttachment } from '../types/post';
+import { fetchImageViaExtension, isMezonExtensionInstalled } from './extensionBridge';
+import { isMezonCdnUrl } from './imageClipboard';
 
 export interface DownloadAllResult {
   succeeded: number;
@@ -43,6 +45,16 @@ export async function downloadSingleAttachment(
   filenameOverride?: string,
 ): Promise<void> {
   const filename = filenameOverride || attachment.filename || 'attachment';
+
+  if (isMezonExtensionInstalled() && isMezonCdnUrl(attachment.url)) {
+    const res = await fetchImageViaExtension(attachment.url, {
+      filename,
+      mimeType: attachment.mime_type,
+    });
+    triggerBrowserDownload(res.blob, filename);
+    return;
+  }
+
   try {
     const response = await fetch(attachment.url);
     if (!response.ok) {

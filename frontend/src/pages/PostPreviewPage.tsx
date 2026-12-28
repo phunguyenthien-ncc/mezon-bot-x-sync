@@ -335,13 +335,22 @@ function PostPreviewContent({ id }: { id?: string }) {
             clanInviteUrl={clanInviteUrl}
             clanInvitePrefix={clanInvitePrefix}
             attachmentCount={attachments.length}
+            attachments={attachments}
+            mezonChannelId={post.mezonChannelId}
             isDuplicate={post.isDuplicate}
-            onOpened={() => {
+            onOpened={(_url, meta) => {
               setHasOpenedX(true);
-              showToast(
-                'Đã mở khung soạn thảo X. Sau khi bấm Post trên X, hãy nhấn "Đánh dấu đã đăng".',
-                'info',
-              );
+              if (meta?.autoAttachedCount && meta.autoAttachedCount > 0) {
+                showToast(
+                  `Đã mở X và tự đính kèm ${meta.autoAttachedCount} ảnh. Sau khi bấm Post trên X, hãy nhấn "Đánh dấu đã đăng".`,
+                  'success',
+                );
+              } else {
+                showToast(
+                  'Đã mở khung soạn thảo X. Sau khi bấm Post trên X, hãy nhấn "Đánh dấu đã đăng".',
+                  'info',
+                );
+              }
             }}
           />
 
