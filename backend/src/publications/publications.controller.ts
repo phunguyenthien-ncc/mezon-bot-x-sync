@@ -4,15 +4,18 @@ import {
   Controller,
   Get,
   HttpCode,
+  Optional,
   Param,
   ParseUUIDPipe,
   Patch,
   Post,
   Query,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { PublicationStatus, SocialPlatform } from '@prisma/client';
 import { z } from 'zod';
 import { PublicationsService } from './publications.service';
+import { TokenRefreshCronService } from './token-refresh-cron.service';
 
 const upsertSocialAccountSchema = z.object({
   platform: z.nativeEnum(SocialPlatform),
@@ -52,7 +55,10 @@ const publishThreadsNowSchema = z.object({
 
 @Controller('api')
 export class PublicationsController {
-  constructor(private readonly publicationsService: PublicationsService) {}
+  constructor(
+    private readonly publicationsService: PublicationsService,
+    @Optional() private readonly tokenRefreshCron?: TokenRefreshCronService,
+  ) {}
 
   @Get('social-accounts')
   async listAccounts(@Query('platform') rawPlatform?: string) {
@@ -82,6 +88,15 @@ export class PublicationsController {
       throw new BadRequestException(parsed.error.flatten());
     }
     return this.publicationsService.updateAccount(id, parsed.data);
+  }
+
+  @Post('social-accounts/:id/refresh-token')
+  @HttpCode(200)
+  async refreshAccountToken(@Param('id', new ParseUUIDPipe()) id: string) {
+    if (!this.tokenRefreshCron) {
+      throw new ServiceUnavailableException('TokenRefreshCronService chưa được khởi tạo.');
+    }
+    return this.tokenRefreshCron.refreshAccountById(id);
   }
 
   @Get('posts/:id/publications')
