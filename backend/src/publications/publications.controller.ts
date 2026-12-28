@@ -5,15 +5,18 @@ import {
   Delete,
   Get,
   HttpCode,
+  Optional,
   Param,
   ParseUUIDPipe,
   Patch,
   Post,
   Query,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { PublicationStatus, SocialPlatform } from '@prisma/client';
 import { z } from 'zod';
 import { PublicationsService } from './publications.service';
+import { TokenRefreshCronService } from './token-refresh-cron.service';
 
 const upsertSocialAccountSchema = z.object({
   platform: z.nativeEnum(SocialPlatform),
@@ -47,9 +50,16 @@ const schedulePublicationSchema = z.object({
   status: z.enum([PublicationStatus.pending, PublicationStatus.approved]).optional(),
 });
 
+const publishThreadsNowSchema = z.object({
+  social_account_id: z.string().uuid().optional(),
+});
+
 @Controller('api')
 export class PublicationsController {
-  constructor(private readonly publicationsService: PublicationsService) {}
+  constructor(
+    private readonly publicationsService: PublicationsService,
+    @Optional() private readonly tokenRefreshCron?: TokenRefreshCronService,
+  ) {}
 
   @Get('social-accounts')
   async listAccounts(@Query('platform') rawPlatform?: string) {
@@ -86,6 +96,15 @@ export class PublicationsController {
     return this.publicationsService.deleteAccount(id);
   }
 
+  @Post('social-accounts/:id/refresh-token')
+  @HttpCode(200)
+  async refreshAccountToken(@Param('id', new ParseUUIDPipe()) id: string) {
+    if (!this.tokenRefreshCron) {
+      throw new ServiceUnavailableException('TokenRefreshCronService chưa được khởi tạo.');
+    }
+    return this.tokenRefreshCron.refreshAccountById(id);
+  }
+
   @Get('posts/:id/publications')
   async listForPost(@Param('id', new ParseUUIDPipe()) postId: string) {
     return this.publicationsService.listPublicationsForPost(postId);
@@ -99,6 +118,19 @@ export class PublicationsController {
       throw new BadRequestException(parsed.error.flatten());
     }
     return this.publicationsService.schedulePublication(postId, parsed.data);
+  }
+
+  @Post('posts/:id/publications/threads/publish-now')
+  @HttpCode(200)
+  async publishThreadsNow(
+    @Param('id', new ParseUUIDPipe()) postId: string,
+    @Body() rawBody: unknown,
+  ) {
+    const parsed = publishThreadsNowSchema.safeParse(rawBody ?? {});
+    if (!parsed.success) {
+      throw new BadRequestException(parsed.error.flatten());
+    }
+    return this.publicationsService.publishThreadsNow(postId, parsed.data.social_account_id);
   }
 
   @Post('publications/:id/retry')

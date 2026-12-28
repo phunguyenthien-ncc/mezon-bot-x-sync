@@ -34,6 +34,25 @@ export interface FixedAlarmDmPayload {
   note?: string | null;
 }
 
+export interface PublishFailureAlertPayload {
+  channelId: string;
+  authorMezonId: string;
+  authorName: string;
+  postId: string;
+  platform: string;
+  retryCount: number;
+  errorMessage: string;
+}
+
+export interface TokenRefreshAlertPayload {
+  platform: string;
+  accountName: string;
+  externalId: string;
+  tokenExpiresAt: Date | null;
+  errorMessage: string;
+  targetMezonUserIds?: string[];
+}
+
 interface CachedChannelMessage {
   text: string;
   attachments: PostAttachment[];
@@ -1089,5 +1108,121 @@ export class MezonBotService implements OnApplicationBootstrap, OnModuleDestroy 
       );
       return false;
     }
+  }
+
+  async sendPublishFailureAlert(payload: PublishFailureAlertPayload): Promise<boolean> {
+    if (!this.client || !this.isConnected) {
+      this.logger.warn(
+        `Mezon is not connected; cannot send publish failure alert for post ${payload.postId} (${payload.platform})`,
+      );
+      return false;
+    }
+
+    const previewUrl = `${this.config.appPublicUrl}/posts/${payload.postId}`;
+    const platformLabel = payload.platform.toUpperCase();
+    const cleanError =
+      payload.errorMessage.length > 240
+        ? `${payload.errorMessage.slice(0, 237)}...`
+        : payload.errorMessage;
+    const mentionLabel = `@${payload.authorName || payload.authorMezonId}`;
+    const text =
+      `🚨 Đăng bài tự động lên ${platformLabel} thất bại (sau ${payload.retryCount} lần thử) ${mentionLabel}\n` +
+      `❌ Lý do: ${cleanError}\n` +
+      `🔗 Kiểm tra & bấm Retry: ${previewUrl}`;
+
+    try {
+      const channel = await this.client.channels.fetch(payload.channelId);
+      if (channel) {
+        const mentionStart = text.indexOf(mentionLabel);
+        await channel.send(
+          { t: text },
+          mentionStart >= 0 && payload.authorMezonId
+            ? [
+                {
+                  user_id: payload.authorMezonId,
+                  s: mentionStart,
+                  e: mentionStart + mentionLabel.length,
+                },
+              ]
+            : undefined,
+        );
+        this.logger.log(
+          `Sent publish failure alert to channel ${payload.channelId} for post ${payload.postId} (${payload.platform})`,
+        );
+        return true;
+      }
+    } catch (error) {
+      this.logger.warn(
+        `Channel alert failed for post ${payload.postId}, falling back to DM: ${describeError(error)}`,
+      );
+    }
+
+    try {
+      const user = await this.client.users.fetch(payload.authorMezonId);
+      if (!user) return false;
+      await user.sendDM({ t: text });
+      return true;
+    } catch (error) {
+      this.logger.error(
+        `Failed to send publish failure alert for post ${payload.postId}: ${describeError(error)}`,
+      );
+      return false;
+    }
+  }
+
+  async sendTokenRefreshAlert(payload: TokenRefreshAlertPayload): Promise<boolean> {
+    if (!this.client || !this.isConnected) {
+      this.logger.warn(
+        `Mezon is not connected; cannot send token refresh alert for ${payload.accountName} (${payload.platform})`,
+      );
+      return false;
+    }
+
+    const platformLabel = payload.platform.toUpperCase();
+    const expiryLine = payload.tokenExpiresAt
+      ? `\n⏳ Hạn token hiện tại: ${payload.tokenExpiresAt.toISOString()}`
+      : '';
+    const cleanError =
+      payload.errorMessage.length > 240
+        ? `${payload.errorMessage.slice(0, 237)}...`
+        : payload.errorMessage;
+    const text =
+      `⚠️ Cảnh báo làm mới Token ${platformLabel} thất bại!\n` +
+      `👤 Tài khoản: ${payload.accountName} (ID: ${payload.externalId})${expiryLine}\n` +
+      `❌ Lý do: ${cleanError}\n` +
+      `🔗 Vui lòng cập nhật lại token trong quản lý tài khoản: ${this.config.appPublicUrl}`;
+
+    const primaryChannelId = this.config.mezon.listenChannelIds[0];
+    if (primaryChannelId) {
+      try {
+        const channel = await this.client.channels.fetch(primaryChannelId);
+        if (channel) {
+          await channel.send({ t: text });
+          this.logger.log(
+            `Sent token refresh alert to channel ${primaryChannelId} for ${payload.accountName} (${payload.platform})`,
+          );
+          return true;
+        }
+      } catch (error) {
+        this.logger.warn(
+          `Channel token refresh alert failed, falling back to DM: ${describeError(error)}`,
+        );
+      }
+    }
+
+    const targets = (payload.targetMezonUserIds ?? []).filter(Boolean);
+    let anySent = false;
+    for (const userId of targets) {
+      try {
+        const user = await this.client.users.fetch(userId);
+        if (user) {
+          await user.sendDM({ t: text });
+          anySent = true;
+        }
+      } catch (error) {
+        this.logger.warn(`Failed to send token refresh DM to ${userId}: ${describeError(error)}`);
+      }
+    }
+    return anySent;
   }
 }

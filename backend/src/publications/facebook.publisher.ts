@@ -31,6 +31,7 @@ export class FacebookPublishError extends Error {
   readonly fbErrorCode?: number;
   readonly fbErrorSubcode?: number;
   readonly isRetryable: boolean;
+  readonly retryable: boolean;
 
   constructor(
     message: string,
@@ -47,6 +48,7 @@ export class FacebookPublishError extends Error {
     this.fbErrorCode = options?.fbErrorCode;
     this.fbErrorSubcode = options?.fbErrorSubcode;
     this.isRetryable = options?.isRetryable ?? false;
+    this.retryable = this.isRetryable;
   }
 }
 
