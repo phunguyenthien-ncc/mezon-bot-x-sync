@@ -133,6 +133,12 @@ export const apiClient = {
     if (params.sort) {
       query.set('sort', params.sort);
     }
+    if (params.platform) {
+      query.set('platform', params.platform);
+    }
+    if (params.publicationStatus) {
+      query.set('publication_status', params.publicationStatus);
+    }
     const qs = query.toString();
     return requestJson<PostsListResponse>(`/api/posts${qs ? `?${qs}` : ''}`);
   },
@@ -268,6 +274,15 @@ export const apiClient = {
     });
   },
 
+  deleteSocialAccount(id: string): Promise<{ deleted: boolean; id: string }> {
+    return requestJson<{ deleted: boolean; id: string }>(
+      `/api/social-accounts/${encodeURIComponent(id)}`,
+      {
+        method: 'DELETE',
+      },
+    );
+  },
+
   listPostPublications(postId: string): Promise<PostPublication[]> {
     return requestJson<PostPublication[]>(`/api/posts/${encodeURIComponent(postId)}/publications`);
   },
@@ -285,6 +300,15 @@ export const apiClient = {
   retryPublication(publicationId: string): Promise<PostPublication> {
     return requestJson<PostPublication>(
       `/api/publications/${encodeURIComponent(publicationId)}/retry`,
+      {
+        method: 'POST',
+      },
+    );
+  },
+
+  publishPublicationNow(publicationId: string): Promise<PostPublication> {
+    return requestJson<PostPublication>(
+      `/api/publications/${encodeURIComponent(publicationId)}/publish-now`,
       {
         method: 'POST',
       },

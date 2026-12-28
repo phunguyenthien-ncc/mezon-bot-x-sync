@@ -125,4 +125,39 @@ describe('Multi-platform Publications Foundation (LEAD-01 & LEAD-02)', () => {
       );
     });
   });
+
+  describe('Posts multi-platform filtering (UI-02 backend)', () => {
+    it('passes platform and publicationStatus filters into Prisma publications.some query', async () => {
+      const { PostsService } = await import('../src/posts/posts.service');
+      const findMany = jest.fn().mockResolvedValue([]);
+      const count = jest.fn().mockResolvedValue(0);
+      const groupBy = jest.fn().mockResolvedValue([]);
+
+      const prisma = {
+        $transaction: jest.fn().mockImplementation((ops: Promise<unknown>[]) => Promise.all(ops)),
+        post: { findMany, count, groupBy },
+      } as unknown as PrismaService;
+
+      const postsService = new PostsService(prisma);
+      await postsService.listPosts({
+        page: 1,
+        limit: 15,
+        platform: SocialPlatform.facebook,
+        publicationStatus: PublicationStatus.failed,
+      });
+
+      expect(findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            publications: {
+              some: {
+                platform: SocialPlatform.facebook,
+                status: PublicationStatus.failed,
+              },
+            },
+          }),
+        }),
+      );
+    });
+  });
 });

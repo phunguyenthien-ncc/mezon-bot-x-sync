@@ -14,7 +14,8 @@ import type { Post } from '../../types/post';
 import { formatAlarmSchedule, formatDateTime } from '../../utils/format';
 import { isImageAttachment } from '../../utils/imageClipboard';
 import { countPostCharacters, X_MAX_CHAR_COUNT } from '../../utils/xWebIntent';
-import { AuthorAvatar, DuplicateBadge, StatusBadge } from '../ui/StatusBadge';
+import { PlatformBadgesRow } from '../ui/PlatformPublicationBadges';
+import { AuthorAvatar, DuplicateBadge } from '../ui/StatusBadge';
 
 export interface PostCardProps {
   post: Post;
@@ -202,7 +203,7 @@ export function PostListItem({
         </p>
 
         <div className="post-meta-inline">
-          <StatusBadge status={post.status} />
+          <PlatformBadgesRow xStatus={post.status} publications={post.publications} />
 
           {post.isDuplicate && (
             <DuplicateBadge
@@ -397,7 +398,7 @@ export function PostGridItem({
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-          <StatusBadge status={post.status} />
+          <PlatformBadgesRow xStatus={post.status} publications={post.publications} compact />
           {post.isDuplicate && <DuplicateBadge />}
         </div>
 

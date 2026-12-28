@@ -2,6 +2,7 @@ import { AlertTriangle, ArrowLeft, Check, Edit3, Eye, Loader2, Trash2 } from 'lu
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { apiClient } from '../api/client';
+import { MultiPlatformPublishCard } from '../components/actions/MultiPlatformPublishCard';
 import { PostStatusActions } from '../components/actions/PostStatusActions';
 import { XWebIntentCard } from '../components/actions/XWebIntentCard';
 import { AlarmPanel } from '../components/alarm/AlarmPanel';
@@ -15,7 +16,8 @@ import { PreviewEditor, type DraftSaveStatus } from '../components/preview/Previ
 import { UrlAttachmentBox } from '../components/preview/UrlAttachmentBox';
 import { EmptyState } from '../components/ui/EmptyState';
 import { DetailStudioSkeleton } from '../components/ui/Skeleton';
-import { AuthorAvatar, DuplicateBadge, StatusBadge } from '../components/ui/StatusBadge';
+import { PlatformBadgesRow } from '../components/ui/PlatformPublicationBadges';
+import { AuthorAvatar, DuplicateBadge } from '../components/ui/StatusBadge';
 import { useWorkspace } from '../context/WorkspaceContext';
 import type {
   Post,
@@ -230,7 +232,7 @@ function PostPreviewContent({ id }: { id?: string }) {
         <div className="doc-header-left">
           <AuthorAvatar name={post.authorName} avatarUrl={post.authorAvatarUrl} size={30} />
           <strong style={{ fontSize: 15 }}>{post.authorName}</strong>
-          <StatusBadge status={post.status} />
+          <PlatformBadgesRow xStatus={post.status} publications={post.publications} />
           {post.isDuplicate && <DuplicateBadge />}
           <span className="post-time">· {formatDateTime(post.createdAt)}</span>
           <button
@@ -404,6 +406,17 @@ function PostPreviewContent({ id }: { id?: string }) {
             authorName={post.authorName}
             onSave={saveAlarm}
             disabled={isPosted || isIgnored}
+          />
+
+          <MultiPlatformPublishCard
+            postId={post.id}
+            content={finalContent}
+            attachments={attachments}
+            publications={post.publications ?? []}
+            onPublicationsChange={(nextPubs) =>
+              setPost((current) => (current ? { ...current, publications: nextPubs } : current))
+            }
+            onNotify={(message, variant) => showToast(message, variant ?? 'info')}
           />
         </div>
       </div>

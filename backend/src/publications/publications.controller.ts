@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   Optional,
@@ -90,6 +91,11 @@ export class PublicationsController {
     return this.publicationsService.updateAccount(id, parsed.data);
   }
 
+  @Delete('social-accounts/:id')
+  async deleteAccount(@Param('id', new ParseUUIDPipe()) id: string) {
+    return this.publicationsService.deleteAccount(id);
+  }
+
   @Post('social-accounts/:id/refresh-token')
   @HttpCode(200)
   async refreshAccountToken(@Param('id', new ParseUUIDPipe()) id: string) {
@@ -131,5 +137,11 @@ export class PublicationsController {
   @HttpCode(200)
   async retry(@Param('id', new ParseUUIDPipe()) publicationId: string) {
     return this.publicationsService.retryPublication(publicationId);
+  }
+
+  @Post('publications/:id/publish-now')
+  @HttpCode(200)
+  async publishNow(@Param('id', new ParseUUIDPipe()) publicationId: string) {
+    return this.publicationsService.publishNow(publicationId);
   }
 }

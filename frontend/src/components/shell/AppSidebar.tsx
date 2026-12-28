@@ -5,6 +5,7 @@ import {
   CalendarClock,
   CheckCircle2,
   Clock,
+  Globe,
   Layers,
   Moon,
   PanelLeftClose,
@@ -37,6 +38,7 @@ export function AppSidebar({
   const currentDuplicate = searchParams.get('duplicate') === 'true';
   const isDashboard = location.pathname === '/';
   const isScheduleSettings = location.pathname === '/schedule-settings';
+  const isSocialAccounts = location.pathname === '/social-accounts';
 
   const go = (to: string) => {
     navigate(to);
@@ -164,6 +166,19 @@ export function AppSidebar({
               <CalendarClock size={16} />
               {!collapsed && (
                 <span className="sidebar-item-label">Lịch nhắc cố định</span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              className={`sidebar-item${isSocialAccounts ? ' active' : ''}`}
+              onClick={() => go('/social-accounts')}
+              title={collapsed ? 'Tài khoản mạng xã hội' : undefined}
+              aria-current={isSocialAccounts ? 'page' : undefined}
+            >
+              <Globe size={16} />
+              {!collapsed && (
+                <span className="sidebar-item-label">Tài khoản MXH</span>
               )}
             </button>
           </nav>
