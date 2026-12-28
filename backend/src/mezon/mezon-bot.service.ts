@@ -42,6 +42,7 @@ interface CachedChannelMessage {
 interface CachedCdnSignature {
   signature: string;
   expiresAt: number;
+  fetchedAt: number;
 }
 
 interface PendingCoalescedEvent {
@@ -83,6 +84,7 @@ const REPLY_RETRY_DELAY_MS = 300;
 const MAX_PARENT_CHAIN_DEPTH = 3;
 const CDN_SIG_FALLBACK_TTL_MS = 30 * 60_000;
 const CDN_SIG_SAFETY_MARGIN_MS = 5 * 60_000;
+const CDN_SIG_FORCE_REFRESH_COOLDOWN_MS = 10_000;
 const USER_AVATAR_CACHE_TTL_MS = 24 * 60 * 60_000;
 
 @Injectable()
@@ -92,6 +94,7 @@ export class MezonBotService implements OnApplicationBootstrap, OnModuleDestroy 
   private readonly pendingEvents = new Map<string, PendingCoalescedEvent>();
   private readonly processedMessages = new Map<string, number>();
   private readonly cdnSignatureCache = new Map<string, CachedCdnSignature>();
+  private readonly inFlightSignatures = new Map<string, Promise<string | null>>();
   private readonly userAvatarCache = new Map<string, { url: string | null; expiresAt: number }>();
   private client: MezonClient | null = null;
   private isConnected = false;
@@ -102,7 +105,7 @@ export class MezonBotService implements OnApplicationBootstrap, OnModuleDestroy 
   constructor(
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     @Inject(forwardRef(() => PostsService)) private readonly postsService: PostsService,
-  ) {}
+  ) { }
 
   onApplicationBootstrap(): void {
     if (!this.config.mezon.botId || !this.config.mezon.token) {
@@ -120,6 +123,7 @@ export class MezonBotService implements OnApplicationBootstrap, OnModuleDestroy 
     }
     this.pendingEvents.clear();
     this.cdnSignatureCache.clear();
+    this.inFlightSignatures.clear();
 
     try {
       this.client?.closeSocket();
@@ -135,6 +139,7 @@ export class MezonBotService implements OnApplicationBootstrap, OnModuleDestroy 
     const client = new MezonClient({ botId, token, host, port, useSSL: true });
     this.client = client;
     this.cdnSignatureCache.clear();
+    this.inFlightSignatures.clear();
 
     client.onChannelMessage((event) => {
       this.captureAvatarFromEvent(event);
@@ -542,11 +547,11 @@ export class MezonBotService implements OnApplicationBootstrap, OnModuleDestroy 
     event: ChannelMessage,
     outcome:
       | {
-          status: 'saved' | 'duplicate_id';
-          postId: string;
-          isDuplicateContent: boolean;
-          attachmentCount: number;
-        }
+        status: 'saved' | 'duplicate_id';
+        postId: string;
+        isDuplicateContent: boolean;
+        attachmentCount: number;
+      }
       | { status: 'error' },
   ): Promise<void> {
     if (!this.client || !this.isConnected) return;
@@ -585,11 +590,18 @@ export class MezonBotService implements OnApplicationBootstrap, OnModuleDestroy 
       return null;
     }
 
-    if (!forceRefresh) {
-      const cached = this.cdnSignatureCache.get(trimmedChannelId);
-      if (cached && cached.expiresAt > Date.now()) {
+    const now = Date.now();
+    const cached = this.cdnSignatureCache.get(trimmedChannelId);
+    if (cached && cached.expiresAt > now) {
+      if (!forceRefresh || now - cached.fetchedAt < CDN_SIG_FORCE_REFRESH_COOLDOWN_MS) {
         return cached.signature;
       }
+    }
+
+    // Deduplicate concurrent signature requests for the same channelId (e.g. 10 images failing at once)
+    const inFlight = this.inFlightSignatures.get(trimmedChannelId);
+    if (inFlight) {
+      return inFlight;
     }
 
     const generateFn = (
@@ -602,23 +614,34 @@ export class MezonBotService implements OnApplicationBootstrap, OnModuleDestroy 
       return null;
     }
 
-    try {
-      const response = await this.withTimeout(
-        generateFn.call(this.client, { channel_id: trimmedChannelId }),
-        SDK_FETCH_TIMEOUT_MS,
-      );
-      const signature = response?.signature?.trim();
-      if (!signature) return null;
+    const requestPromise = (async (): Promise<string | null> => {
+      try {
+        const response = await this.withTimeout(
+          generateFn.call(this.client, { channel_id: trimmedChannelId }),
+          SDK_FETCH_TIMEOUT_MS,
+        );
+        const signature = response?.signature?.trim();
+        if (!signature) return null;
 
-      const expiresAt = this.computeSignatureExpiry(signature);
-      this.cdnSignatureCache.set(trimmedChannelId, { signature, expiresAt });
-      return signature;
-    } catch (error) {
-      this.logger.warn(
-        `Failed to generate CDN signature for channel ${trimmedChannelId}: ${describeError(error)}`,
-      );
-      return null;
-    }
+        const fetchedAt = Date.now();
+        const expiresAt = this.computeSignatureExpiry(signature);
+        this.cdnSignatureCache.set(trimmedChannelId, { signature, expiresAt, fetchedAt });
+        return signature;
+      } catch (error) {
+        this.logger.warn(
+          `Failed to generate CDN signature for channel ${trimmedChannelId}: ${describeError(error)}`,
+        );
+        return null;
+      }
+    })();
+
+    this.inFlightSignatures.set(trimmedChannelId, requestPromise);
+    void requestPromise.finally(() => {
+      if (this.inFlightSignatures.get(trimmedChannelId) === requestPromise) {
+        this.inFlightSignatures.delete(trimmedChannelId);
+      }
+    });
+    return requestPromise;
   }
 
   private computeSignatureExpiry(signature: string): number {
@@ -1013,11 +1036,11 @@ export class MezonBotService implements OnApplicationBootstrap, OnModuleDestroy 
     const user = this.client.users?.get?.(trimmedId);
     const raw = user as unknown as
       | {
-          clan_avatar?: unknown;
-          avartar?: unknown;
-          avatar?: unknown;
-          avatar_url?: unknown;
-        }
+        clan_avatar?: unknown;
+        avartar?: unknown;
+        avatar?: unknown;
+        avatar_url?: unknown;
+      }
       | undefined;
 
     const candidates = [raw?.clan_avatar, raw?.avartar, raw?.avatar, raw?.avatar_url];

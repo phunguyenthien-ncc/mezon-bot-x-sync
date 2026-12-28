@@ -368,9 +368,18 @@ function PostPreviewContent({ id }: { id?: string }) {
             onOpened={(_url, meta) => {
               setHasOpenedX(true);
               if (meta?.autoAttachedCount && meta.autoAttachedCount > 0) {
+                const failedNote =
+                  meta.failedCount && meta.failedCount > 0
+                    ? ` (${meta.failedCount} ảnh không tải được từ CDN)`
+                    : '';
                 showToast(
-                  `Đã mở X và tự đính kèm ${meta.autoAttachedCount} ảnh. Sau khi bấm Post trên X, hãy nhấn "Đánh dấu đã đăng".`,
-                  'success',
+                  `Đã mở X và tự đính kèm ${meta.autoAttachedCount} ảnh${failedNote}. Sau khi bấm Post trên X, hãy nhấn "Đánh dấu đã đăng".`,
+                  meta.failedCount && meta.failedCount > 0 ? 'info' : 'success',
+                );
+              } else if (meta?.failedCount && meta.failedCount > 0) {
+                showToast(
+                  `Đã mở X nhưng ${meta.failedCount} ảnh không tải được qua Extension — hãy Copy ảnh hoặc chuột phải dán vào X.`,
+                  'error',
                 );
               } else {
                 showToast(
