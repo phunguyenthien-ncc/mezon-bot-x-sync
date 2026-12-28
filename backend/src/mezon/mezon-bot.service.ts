@@ -34,6 +34,16 @@ export interface FixedAlarmDmPayload {
   note?: string | null;
 }
 
+export interface PublishFailureAlertPayload {
+  channelId: string;
+  authorMezonId: string;
+  authorName: string;
+  postId: string;
+  platform: string;
+  retryCount: number;
+  errorMessage: string;
+}
+
 interface CachedChannelMessage {
   text: string;
   attachments: PostAttachment[];
@@ -1086,6 +1096,66 @@ export class MezonBotService implements OnApplicationBootstrap, OnModuleDestroy 
     } catch (error) {
       this.logger.error(
         `Failed to send fixed alarm DM to ${payload.targetMezonUserId}: ${describeError(error)}`,
+      );
+      return false;
+    }
+  }
+
+  async sendPublishFailureAlert(payload: PublishFailureAlertPayload): Promise<boolean> {
+    if (!this.client || !this.isConnected) {
+      this.logger.warn(
+        `Mezon is not connected; cannot send publish failure alert for post ${payload.postId} (${payload.platform})`,
+      );
+      return false;
+    }
+
+    const previewUrl = `${this.config.appPublicUrl}/posts/${payload.postId}`;
+    const platformLabel = payload.platform.toUpperCase();
+    const cleanError =
+      payload.errorMessage.length > 240
+        ? `${payload.errorMessage.slice(0, 237)}...`
+        : payload.errorMessage;
+    const mentionLabel = `@${payload.authorName || payload.authorMezonId}`;
+    const text =
+      `🚨 Đăng bài tự động lên ${platformLabel} thất bại (sau ${payload.retryCount} lần thử) ${mentionLabel}\n` +
+      `❌ Lý do: ${cleanError}\n` +
+      `🔗 Kiểm tra & bấm Retry: ${previewUrl}`;
+
+    try {
+      const channel = await this.client.channels.fetch(payload.channelId);
+      if (channel) {
+        const mentionStart = text.indexOf(mentionLabel);
+        await channel.send(
+          { t: text },
+          mentionStart >= 0 && payload.authorMezonId
+            ? [
+                {
+                  user_id: payload.authorMezonId,
+                  s: mentionStart,
+                  e: mentionStart + mentionLabel.length,
+                },
+              ]
+            : undefined,
+        );
+        this.logger.log(
+          `Sent publish failure alert to channel ${payload.channelId} for post ${payload.postId} (${payload.platform})`,
+        );
+        return true;
+      }
+    } catch (error) {
+      this.logger.warn(
+        `Channel alert failed for post ${payload.postId}, falling back to DM: ${describeError(error)}`,
+      );
+    }
+
+    try {
+      const user = await this.client.users.fetch(payload.authorMezonId);
+      if (!user) return false;
+      await user.sendDM({ t: text });
+      return true;
+    } catch (error) {
+      this.logger.error(
+        `Failed to send publish failure alert for post ${payload.postId}: ${describeError(error)}`,
       );
       return false;
     }
