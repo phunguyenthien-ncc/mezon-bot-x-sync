@@ -56,7 +56,7 @@ export function XWebIntentCard({
     () =>
       attachments
         .filter((att) => isImageAttachment(att) && isMezonCdnUrl(att.url))
-        .slice(0, 4),
+        .slice(0, 10),
     [attachments],
   );
   const useExtensionAutoAttach = hasExtension && attachableImages.length > 0;

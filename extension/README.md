@@ -2,7 +2,7 @@
 
 Extension nội bộ (Manifest V3) giúp bỏ qua hoàn toàn giới hạn CORS của `cdn.mezon.ai` mà **không cần server media proxy**:
 
-- **Mở X & tự đính kèm ảnh (tối đa 4 ảnh)**: bấm 1 nút tại trang Post Detail để mở khung soạn thảo X với sẵn text và toàn bộ ảnh đã gắn sẵn.
+- **Mở X & tự đính kèm ảnh (tối đa 10 ảnh)**: bấm 1 nút tại trang Post Detail để mở khung soạn thảo X với sẵn text và toàn bộ ảnh đã gắn sẵn.
 - **Copy ảnh 1-click**: tải byte ảnh trực tiếp từ `cdn.mezon.ai` qua extension rồi ghi thẳng vào Clipboard.
 - **Tải ảnh đúng tên gốc**: không bị trình duyệt mở tab mới vì CORS.
 

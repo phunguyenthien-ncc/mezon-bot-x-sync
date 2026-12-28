@@ -151,11 +151,18 @@ export async function fetchImageViaExtension(
   };
 }
 
+export function computePublishTimeoutMs(imageCount: number): number {
+  const count = Math.max(0, imageCount);
+  // Base 30s + 20s per image, clamped between 45s and 5 minutes
+  return Math.min(300_000, Math.max(45_000, 30_000 + count * 20_000));
+}
+
 export async function publishToXViaExtension(payload: {
   intentUrl: string;
   images: ExtensionPublishImage[];
 }): Promise<ExtensionPublishResult> {
-  const response = await sendExtensionMessage('MEZON_X_PUBLISH_TO_X', payload, 35_000);
+  const timeoutMs = computePublishTimeoutMs(payload.images.length);
+  const response = await sendExtensionMessage('MEZON_X_PUBLISH_TO_X', payload, timeoutMs);
   if (!response.ok) {
     throw new Error(response.error || 'Extension không thể mở X và đính kèm ảnh.');
   }
