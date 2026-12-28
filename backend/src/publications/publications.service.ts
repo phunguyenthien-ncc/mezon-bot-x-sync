@@ -4,11 +4,14 @@ import {
   Injectable,
   NotFoundException,
   Optional,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { PublicationStatus, SocialAccount, SocialPlatform } from '@prisma/client';
 import { decryptToken, encryptToken } from '../common/token-crypto';
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
+import type { PostAttachment } from '../posts/posts.types';
 import { PrismaService } from '../prisma/prisma.service';
+import { ThreadsPublisher } from './threads.publisher';
 
 export interface SafeSocialAccount {
   id: string;
@@ -50,6 +53,7 @@ export class PublicationsService {
   constructor(
     private readonly prisma: PrismaService,
     @Optional() @Inject(APP_CONFIG) private readonly config?: AppConfig,
+    @Optional() private readonly threadsPublisher?: ThreadsPublisher,
   ) {}
 
   toSafeAccount(account: SocialAccount): SafeSocialAccount {
@@ -252,5 +256,104 @@ export class PublicationsService {
         scheduledAt: new Date(),
       },
     });
+  }
+
+  async publishThreadsNow(postId: string, socialAccountId?: string) {
+    if (!this.threadsPublisher) {
+      throw new ServiceUnavailableException('ThreadsPublisher chưa được khởi tạo.');
+    }
+
+    const post = await this.prisma.post.findUnique({ where: { id: postId } });
+    if (!post) {
+      throw new NotFoundException(`Không tìm thấy bài viết ${postId}`);
+    }
+
+    let account: SocialAccount | null = null;
+    if (socialAccountId) {
+      account = await this.prisma.socialAccount.findUnique({ where: { id: socialAccountId } });
+      if (!account || account.platform !== SocialPlatform.threads) {
+        throw new BadRequestException('social_account_id không phải tài khoản Threads hợp lệ.');
+      }
+      if (!account.isActive) {
+        throw new BadRequestException('Tài khoản Threads đã chọn đang bị tắt.');
+      }
+    } else {
+      account = await this.prisma.socialAccount.findFirst({
+        where: { platform: SocialPlatform.threads, isActive: true },
+        orderBy: { createdAt: 'asc' },
+      });
+    }
+
+    const externalAccountId = account?.externalId ?? this.config?.threads?.userId ?? '';
+    const accessToken = account
+      ? decryptToken(account.accessToken, this.config?.tokenEncryptionKey)
+      : (this.config?.threads?.longLivedToken ?? '');
+
+    if (!externalAccountId || !accessToken) {
+      throw new ServiceUnavailableException(
+        'Chưa cấu hình tài khoản Threads (social_accounts hoặc THREADS_USER_ID / THREADS_LONG_LIVED_TOKEN).',
+      );
+    }
+
+    const publication = await this.prisma.postPublication.upsert({
+      where: {
+        postId_platform: {
+          postId,
+          platform: SocialPlatform.threads,
+        },
+      },
+      create: {
+        postId,
+        socialAccountId: account?.id ?? null,
+        platform: SocialPlatform.threads,
+        status: PublicationStatus.publishing,
+        scheduledAt: new Date(),
+        retryCount: 0,
+        lastError: null,
+      },
+      update: {
+        socialAccountId: account?.id ?? null,
+        status: PublicationStatus.publishing,
+        lastError: null,
+      },
+    });
+
+    const attachments = Array.isArray(post.attachments)
+      ? (post.attachments as unknown as PostAttachment[])
+      : [];
+
+    try {
+      const result = await this.threadsPublisher.publish({
+        postId: post.id,
+        content: post.finalContent || post.rawContent,
+        includeUrl: post.includeUrl,
+        customUrl: post.customUrl,
+        attachments,
+        accessToken,
+        externalAccountId,
+      });
+
+      return await this.prisma.postPublication.update({
+        where: { id: publication.id },
+        data: {
+          status: PublicationStatus.published,
+          externalPostId: result.externalPostId,
+          externalUrl: result.externalUrl ?? null,
+          publishedAt: new Date(),
+          lastError: null,
+        },
+      });
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : 'Đăng bài lên Threads thất bại';
+      await this.prisma.postPublication.update({
+        where: { id: publication.id },
+        data: {
+          status: PublicationStatus.failed,
+          retryCount: { increment: 1 },
+          lastError: errorMessage,
+        },
+      });
+      throw error;
+    }
   }
 }

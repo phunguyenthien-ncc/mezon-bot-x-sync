@@ -46,6 +46,10 @@ const schedulePublicationSchema = z.object({
   status: z.enum([PublicationStatus.pending, PublicationStatus.approved]).optional(),
 });
 
+const publishThreadsNowSchema = z.object({
+  social_account_id: z.string().uuid().optional(),
+});
+
 @Controller('api')
 export class PublicationsController {
   constructor(private readonly publicationsService: PublicationsService) {}
@@ -93,6 +97,19 @@ export class PublicationsController {
       throw new BadRequestException(parsed.error.flatten());
     }
     return this.publicationsService.schedulePublication(postId, parsed.data);
+  }
+
+  @Post('posts/:id/publications/threads/publish-now')
+  @HttpCode(200)
+  async publishThreadsNow(
+    @Param('id', new ParseUUIDPipe()) postId: string,
+    @Body() rawBody: unknown,
+  ) {
+    const parsed = publishThreadsNowSchema.safeParse(rawBody ?? {});
+    if (!parsed.success) {
+      throw new BadRequestException(parsed.error.flatten());
+    }
+    return this.publicationsService.publishThreadsNow(postId, parsed.data.social_account_id);
   }
 
   @Post('publications/:id/retry')
