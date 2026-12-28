@@ -2,13 +2,17 @@ import {
   BadRequestException,
   Inject,
   Injectable,
+  Logger,
   NotFoundException,
   Optional,
 } from '@nestjs/common';
 import { PublicationStatus, SocialAccount, SocialPlatform } from '@prisma/client';
 import { decryptToken, encryptToken } from '../common/token-crypto';
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
+import type { PostAttachment } from '../posts/posts.types';
 import { PrismaService } from '../prisma/prisma.service';
+import { redactAccessToken } from './facebook.publisher';
+import { PUBLISHER_ADAPTERS, type PublisherAdapter } from './publisher.interface';
 
 export interface SafeSocialAccount {
   id: string;
@@ -47,9 +51,12 @@ export interface SchedulePublicationInput {
 
 @Injectable()
 export class PublicationsService {
+  private readonly logger = new Logger(PublicationsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     @Optional() @Inject(APP_CONFIG) private readonly config?: AppConfig,
+    @Optional() @Inject(PUBLISHER_ADAPTERS) private readonly adapters: PublisherAdapter[] = [],
   ) {}
 
   toSafeAccount(account: SocialAccount): SafeSocialAccount {
@@ -141,6 +148,16 @@ export class PublicationsService {
       },
     });
     return this.toSafeAccount(updated);
+  }
+
+  async deleteAccount(id: string): Promise<{ deleted: boolean; id: string }> {
+    const existing = await this.prisma.socialAccount.findUnique({ where: { id } });
+    if (!existing) {
+      throw new NotFoundException(`Không tìm thấy social account ${id}`);
+    }
+    await this.prisma.socialAccount.delete({ where: { id } });
+    this.logger.log(`Deleted social account ${id} (${existing.platform})`);
+    return { deleted: true, id };
   }
 
   async getDecryptedAccountToken(accountId: string): Promise<string> {
@@ -252,5 +269,139 @@ export class PublicationsService {
         scheduledAt: new Date(),
       },
     });
+  }
+
+  async publishNow(publicationId: string) {
+    const existing = await this.prisma.postPublication.findUnique({
+      where: { id: publicationId },
+      include: {
+        post: true,
+        socialAccount: true,
+      },
+    });
+    if (!existing) {
+      throw new NotFoundException(`Không tìm thấy lịch đăng ${publicationId}`);
+    }
+    if (existing.status === PublicationStatus.published) {
+      throw new BadRequestException('Bài viết đã đăng thành công trên nền tảng này.');
+    }
+    if (existing.status === PublicationStatus.publishing) {
+      throw new BadRequestException('Bài viết đang trong quá trình đăng, vui lòng chờ.');
+    }
+
+    const adapter = this.adapters.find((item) => item.platform === existing.platform);
+    if (!adapter) {
+      throw new BadRequestException(
+        `Chưa có publisher adapter cho nền tảng "${existing.platform}".`,
+      );
+    }
+
+    const credentials = await this.resolvePublishCredentials(
+      existing.platform,
+      existing.socialAccount,
+    );
+
+    const lockResult = await this.prisma.postPublication.updateMany({
+      where: {
+        id: publicationId,
+        status: { notIn: [PublicationStatus.published, PublicationStatus.publishing] },
+      },
+      data: {
+        status: PublicationStatus.publishing,
+        lastError: null,
+      },
+    });
+
+    if (lockResult.count === 0) {
+      throw new BadRequestException('Bài viết đang được xử lý hoặc đã đăng.');
+    }
+
+    try {
+      const attachments = Array.isArray(existing.post.attachments)
+        ? (existing.post.attachments as unknown as PostAttachment[])
+        : [];
+      const content = existing.post.finalContent || existing.post.rawContent || '';
+
+      const result = await adapter.publish({
+        postId: existing.post.id,
+        content,
+        includeUrl: existing.post.includeUrl,
+        customUrl: existing.post.customUrl,
+        attachments,
+        accessToken: credentials.accessToken,
+        externalAccountId: credentials.externalAccountId,
+      });
+
+      return await this.prisma.postPublication.update({
+        where: { id: publicationId },
+        data: {
+          status: PublicationStatus.published,
+          externalPostId: result.externalPostId,
+          externalUrl: result.externalUrl ?? null,
+          publishedAt: new Date(),
+          lastError: null,
+        },
+      });
+    } catch (err) {
+      const rawError = err instanceof Error ? err.message : 'Đăng bài thất bại';
+      const safeError = redactAccessToken(rawError, credentials.accessToken);
+      this.logger.warn(
+        `Immediate publish failed for publication ${publicationId} (${existing.platform}): ${safeError}`,
+      );
+
+      return await this.prisma.postPublication.update({
+        where: { id: publicationId },
+        data: {
+          status: PublicationStatus.failed,
+          retryCount: { increment: 1 },
+          lastError: safeError.slice(0, 1000),
+        },
+      });
+    }
+  }
+
+  private async resolvePublishCredentials(
+    platform: SocialPlatform,
+    linkedAccount: SocialAccount | null,
+  ): Promise<{ externalAccountId: string; accessToken: string }> {
+    let account = linkedAccount;
+    if (account && !account.isActive) {
+      throw new BadRequestException(
+        `Tài khoản "${account.accountName}" hiện đang bị tắt. Hãy bật lại trước khi đăng.`,
+      );
+    }
+
+    if (!account) {
+      account = await this.prisma.socialAccount.findFirst({
+        where: { platform, isActive: true },
+        orderBy: { createdAt: 'asc' },
+      });
+    }
+
+    if (account) {
+      const accessToken = decryptToken(account.accessToken, this.config?.tokenEncryptionKey);
+      return {
+        externalAccountId: account.externalId,
+        accessToken,
+      };
+    }
+
+    if (platform === SocialPlatform.facebook && this.config?.facebook) {
+      return {
+        externalAccountId: this.config.facebook.pageId,
+        accessToken: this.config.facebook.pageAccessToken,
+      };
+    }
+
+    if (platform === SocialPlatform.threads && this.config?.threads) {
+      return {
+        externalAccountId: this.config.threads.userId,
+        accessToken: this.config.threads.longLivedToken,
+      };
+    }
+
+    throw new BadRequestException(
+      `Chưa có tài khoản ${platform} nào đang hoạt động hoặc cấu hình trong .env.`,
+    );
   }
 }
