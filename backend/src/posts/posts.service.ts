@@ -1,5 +1,5 @@
 import { forwardRef, Inject, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
-import { Post, PostStatus, Prisma } from '@prisma/client';
+import { Post, PostStatus, Prisma, PublicationStatus, SocialPlatform } from '@prisma/client';
 import { computeContentHash, normalizeForHash } from '../common/text-hash';
 import {
   appendCdnSignature,
@@ -18,6 +18,8 @@ export type PostSortOption =
   | 'author_asc'
   | 'author_desc';
 
+export type PostPlatformFilter = 'x' | SocialPlatform;
+
 export interface ListPostsQuery {
   page: number;
   limit: number;
@@ -25,6 +27,8 @@ export interface ListPostsQuery {
   isDuplicate?: boolean;
   search?: string;
   sort?: PostSortOption;
+  platform?: PostPlatformFilter;
+  publicationStatus?: PublicationStatus;
 }
 
 export interface PostStatusCounts {
@@ -251,6 +255,21 @@ export class PostsService {
       ];
     }
 
+    if (query.platform === SocialPlatform.facebook || query.platform === SocialPlatform.threads) {
+      baseWhere.publications = {
+        some: {
+          platform: query.platform,
+          ...(query.publicationStatus ? { status: query.publicationStatus } : {}),
+        },
+      };
+    } else if (query.publicationStatus) {
+      baseWhere.publications = {
+        some: {
+          status: query.publicationStatus,
+        },
+      };
+    }
+
     const where: Prisma.PostWhereInput = { ...baseWhere };
     if (query.status) {
       where.status = query.status;
@@ -353,6 +372,7 @@ export class PostsService {
         data,
         include: {
           alarm: true,
+          publications: true,
           duplicateOf: {
             select: { id: true, authorName: true, rawContent: true, createdAt: true },
           },

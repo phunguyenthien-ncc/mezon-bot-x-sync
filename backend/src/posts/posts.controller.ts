@@ -13,7 +13,7 @@ import {
   Query,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { PostStatus } from '@prisma/client';
+import { PostStatus, PublicationStatus } from '@prisma/client';
 import { z } from 'zod';
 import { LlmService } from './llm.service';
 import { PostsService } from './posts.service';
@@ -51,6 +51,8 @@ const POST_SORT_VALUES = [
   'author_desc',
 ] as const;
 
+const PLATFORM_FILTER_VALUES = ['x', 'facebook', 'threads'] as const;
+
 const listPostsQuerySchema = z.object({
   page: z.preprocess(emptyToUndefined, z.coerce.number().int().min(1).default(1)),
   limit: z.preprocess(emptyToUndefined, z.coerce.number().int().min(1).max(100).default(20)),
@@ -58,6 +60,11 @@ const listPostsQuerySchema = z.object({
   is_duplicate: booleanQuerySchema,
   search: z.preprocess(emptyToUndefined, z.string().trim().max(200).optional()),
   sort: z.preprocess(emptyToUndefined, z.enum(POST_SORT_VALUES).optional()),
+  platform: z.preprocess(emptyToUndefined, z.enum(PLATFORM_FILTER_VALUES).optional()),
+  publication_status: z.preprocess(
+    emptyToUndefined,
+    z.nativeEnum(PublicationStatus).optional(),
+  ),
 });
 
 const updatePostSchema = z
@@ -120,6 +127,10 @@ export class PostsController {
       isDuplicate: parsed.data.is_duplicate,
       search: parsed.data.search,
       ...(parsed.data.sort ? { sort: parsed.data.sort } : {}),
+      ...(parsed.data.platform ? { platform: parsed.data.platform } : {}),
+      ...(parsed.data.publication_status
+        ? { publicationStatus: parsed.data.publication_status }
+        : {}),
     });
   }
 

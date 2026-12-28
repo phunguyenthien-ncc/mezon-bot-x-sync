@@ -6,6 +6,8 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Filter,
+  Globe,
   Inbox,
   LayoutGrid,
   List,
@@ -22,13 +24,38 @@ import { Toast, type ToastMessage, type ToastVariant } from '../components/commo
 import { FloatingBulkActions } from '../components/dashboard/FloatingBulkActions';
 import { PostGridItem, PostListItem } from '../components/dashboard/PostCard';
 import { EmptyState } from '../components/ui/EmptyState';
+import { PUBLICATION_STATUS_LABELS } from '../components/ui/PlatformPublicationBadges';
 import { PostGridSkeleton, PostListSkeleton } from '../components/ui/Skeleton';
 import { useWorkspace } from '../context/WorkspaceContext';
-import type { Post, PostSortOption, PostStatus, QueuePostStatus } from '../types/post';
+import type {
+  Post,
+  PostPlatformFilter,
+  PostSortOption,
+  PostStatus,
+  PublicationStatus,
+  QueuePostStatus,
+} from '../types/post';
 import { STATUS_LABELS } from '../utils/format';
 
 type StatusFilter = 'all' | PostStatus;
+type PubStatusFilter = 'all' | PublicationStatus;
 type ViewMode = 'list' | 'grid';
+
+const PLATFORM_FILTER_OPTIONS: Array<{ value: PostPlatformFilter; label: string }> = [
+  { value: 'all', label: 'Tất cả nền tảng' },
+  { value: 'x', label: 'X' },
+  { value: 'facebook', label: 'Facebook' },
+  { value: 'threads', label: 'Threads' },
+];
+
+const PUB_STATUS_FILTER_OPTIONS: Array<{ value: PubStatusFilter; label: string }> = [
+  { value: 'all', label: 'Mọi trạng thái MXH' },
+  { value: 'pending', label: PUBLICATION_STATUS_LABELS.pending },
+  { value: 'approved', label: PUBLICATION_STATUS_LABELS.approved },
+  { value: 'publishing', label: PUBLICATION_STATUS_LABELS.publishing },
+  { value: 'published', label: PUBLICATION_STATUS_LABELS.published },
+  { value: 'failed', label: PUBLICATION_STATUS_LABELS.failed },
+];
 
 const VIEW_STORAGE_KEY = 'mezon-x-sync-dashboard-view';
 const PAGE_LIMIT = 15;
@@ -63,6 +90,26 @@ function parseStatusParam(raw: string | null): StatusFilter {
   return 'all';
 }
 
+function parsePlatformParam(raw: string | null): PostPlatformFilter {
+  if (raw === 'x' || raw === 'facebook' || raw === 'threads') {
+    return raw;
+  }
+  return 'all';
+}
+
+function parsePubStatusParam(raw: string | null): PubStatusFilter {
+  if (
+    raw === 'pending' ||
+    raw === 'approved' ||
+    raw === 'publishing' ||
+    raw === 'published' ||
+    raw === 'failed'
+  ) {
+    return raw;
+  }
+  return 'all';
+}
+
 export function DashboardPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -70,6 +117,8 @@ export function DashboardPage() {
 
   const statusFilter = parseStatusParam(searchParams.get('status'));
   const onlyDuplicates = searchParams.get('duplicate') === 'true';
+  const platformFilter = parsePlatformParam(searchParams.get('platform'));
+  const pubStatusFilter = parsePubStatusParam(searchParams.get('pubStatus'));
 
   const [viewMode, setViewMode] = useState<ViewMode>(() => {
     if (typeof window === 'undefined') return 'list';
@@ -106,10 +155,17 @@ export function DashboardPage() {
     window.localStorage.setItem(VIEW_STORAGE_KEY, mode);
   };
 
-  const setFilters = (nextStatus: StatusFilter, nextDup: boolean) => {
+  const setFilters = (
+    nextStatus: StatusFilter,
+    nextDup: boolean,
+    nextPlatform: PostPlatformFilter = platformFilter,
+    nextPubStatus: PubStatusFilter = pubStatusFilter,
+  ) => {
     const next = new URLSearchParams();
     if (nextStatus !== 'all') next.set('status', nextStatus);
     if (nextDup) next.set('duplicate', 'true');
+    if (nextPlatform !== 'all') next.set('platform', nextPlatform);
+    if (nextPubStatus !== 'all' && nextPlatform !== 'x') next.set('pubStatus', nextPubStatus);
     setSearchParams(next);
     setPage(1);
   };
@@ -151,6 +207,9 @@ export function DashboardPage() {
         isDuplicate: onlyDuplicates ? true : false,
         search: debouncedSearch || undefined,
         sort: sortBy,
+        platform: platformFilter === 'all' ? undefined : platformFilter,
+        publicationStatus:
+          platformFilter === 'x' || pubStatusFilter === 'all' ? undefined : pubStatusFilter,
       });
       setPosts(response.items);
       setTotal(response.total);
@@ -160,7 +219,7 @@ export function DashboardPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, statusFilter, onlyDuplicates, debouncedSearch, sortBy]);
+  }, [page, statusFilter, onlyDuplicates, debouncedSearch, sortBy, platformFilter, pubStatusFilter]);
 
   useEffect(() => {
     void fetchPosts();
@@ -168,7 +227,7 @@ export function DashboardPage() {
 
   useEffect(() => {
     setSelectedIds([]);
-  }, [page, statusFilter, onlyDuplicates, debouncedSearch, sortBy]);
+  }, [page, statusFilter, onlyDuplicates, debouncedSearch, sortBy, platformFilter, pubStatusFilter]);
 
   const queuedPostsOnPage = useMemo(() => posts.filter(isQueuedPost), [posts]);
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
@@ -288,10 +347,26 @@ export function DashboardPage() {
   const resetFilters = () => {
     setSearchInput('');
     setDebouncedSearch('');
-    setFilters('all', false);
+    setFilters('all', false, 'all', 'all');
   };
 
+  const hasPlatformOrPubFilter = platformFilter !== 'all' || pubStatusFilter !== 'all';
+
   const renderEmptyState = () => {
+    if (hasPlatformOrPubFilter) {
+      return (
+        <EmptyState
+          icon={<Globe size={20} />}
+          title="Không có bài viết khớp bộ lọc nền tảng"
+          description="Thử chọn nền tảng hoặc trạng thái xuất bản khác, hoặc mở một bài viết để duyệt lịch lên Facebook / Threads."
+          action={
+            <button type="button" className="btn btn-sm" onClick={resetFilters}>
+              Đặt lại bộ lọc
+            </button>
+          }
+        />
+      );
+    }
     if (debouncedSearch) {
       return (
         <EmptyState
@@ -453,6 +528,65 @@ export function DashboardPage() {
           </div>
         </div>
       </header>
+
+      <div className="dashboard-filter-bar" aria-label="Bộ lọc nền tảng và trạng thái xuất bản">
+        <div className="platform-filter-group" role="group" aria-label="Lọc theo nền tảng">
+          <span className="filter-bar-label">
+            <Filter size={13} /> Nền tảng:
+          </span>
+          {PLATFORM_FILTER_OPTIONS.map((opt) => (
+            <button
+              key={opt.value}
+              type="button"
+              className={`platform-filter-btn${platformFilter === opt.value ? ' active' : ''}`}
+              onClick={() =>
+                setFilters(
+                  statusFilter,
+                  onlyDuplicates,
+                  opt.value,
+                  opt.value === 'x' ? 'all' : pubStatusFilter,
+                )
+              }
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="platform-filter-right">
+          {platformFilter !== 'x' && (
+            <select
+              className="select pub-status-filter-select"
+              aria-label="Lọc theo trạng thái xuất bản Facebook và Threads"
+              value={pubStatusFilter}
+              onChange={(e) =>
+                setFilters(
+                  statusFilter,
+                  onlyDuplicates,
+                  platformFilter,
+                  e.target.value as PubStatusFilter,
+                )
+              }
+            >
+              {PUB_STATUS_FILTER_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          )}
+
+          {hasPlatformOrPubFilter && (
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost"
+              onClick={() => setFilters(statusFilter, onlyDuplicates, 'all', 'all')}
+            >
+              <X size={13} /> Xóa lọc
+            </button>
+          )}
+        </div>
+      </div>
 
       <div className="toolbar-row mobile-only-tabs" style={{ marginBottom: 14 }}>
         <div className="status-tabs" role="tablist" aria-label="Lọc theo trạng thái">
