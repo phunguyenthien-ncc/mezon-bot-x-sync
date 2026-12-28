@@ -4,9 +4,13 @@
   const MAX_WAIT_MS = 25_000;
   const POLL_INTERVAL_MS = 350;
   const HYDRATION_SETTLE_MS = 400;
-  const VERIFY_UPLOAD_DELAY_MS = 1400;
   let injected = false;
   let loading = false;
+
+  function isComposerRoute() {
+    const path = window.location.pathname || '';
+    return path.startsWith('/intent') || path.startsWith('/compose');
+  }
 
   function sendRuntimeMessage(payload) {
     return new Promise((resolve, reject) => {
@@ -48,6 +52,7 @@
   function hasRenderedMediaPreview() {
     return Boolean(
       document.querySelector('[data-testid="attachments"] img') ||
+        document.querySelector('[data-testid="attachments"] [role="progressbar"]') ||
         document.querySelector('[aria-label="Remove media"]') ||
         document.querySelector('[aria-label*="Xóa phương tiện"]') ||
         document.querySelector('img[src^="blob:https://x.com"]') ||
@@ -187,7 +192,7 @@
   }
 
   async function runAutoAttach() {
-    if (injected || loading) return;
+    if (injected || loading || !isComposerRoute()) return;
     loading = true;
 
     try {
@@ -223,12 +228,13 @@
         attachViaPasteEvent(textarea, files);
       }
 
-      // Verify X actually rendered media preview; if not, retry via paste event fallback
+      // Verify X actually rendered media preview; scale wait with batch size to avoid duplicate paste
+      const verifyDelayMs = Math.min(6_000, 1_800 + files.length * 400);
       setTimeout(() => {
         if (!hasRenderedMediaPreview() && textarea) {
           attachViaPasteEvent(textarea, files);
         }
-      }, VERIFY_UPLOAD_DELAY_MS);
+      }, verifyDelayMs);
 
       const compressNote =
         compressedCount > 0 ? ` (đã tự tối ưu ${compressedCount} ảnh >4.5MB cho X)` : '';

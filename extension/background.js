@@ -7,17 +7,28 @@ const MAX_X_IMAGES = 10;
 // X strictly rejects static photos over 5 MB; target <= 4.5 MB to stay safely under limit and keep IPC fast
 const X_SAFE_IMAGE_BYTES = Math.floor(4.5 * 1024 * 1024);
 const X_MAX_GIF_BYTES = 15 * 1024 * 1024;
+const MAX_SOURCE_BYTES = 35 * 1024 * 1024; // 35 MB safety cap to avoid Service Worker OOM
+const LARGE_IMAGE_FAST_COMPRESS_BYTES = 8 * 1024 * 1024;
 const FETCH_BASE_TIMEOUT_MS = 45_000;
 const FETCH_PER_IMAGE_BONUS_MS = 6_000;
 const FETCH_MAX_TIMEOUT_MS = 120_000;
 const FETCH_CONCURRENCY = 3;
 const FETCH_MAX_RETRIES = 1;
+const RETRY_BACKOFF_MS = 1_000;
 const PENDING_BASE_TTL_MS = 180_000;
 const PENDING_PER_IMAGE_TTL_MS = 20_000;
+const MAX_PENDING_TABS = 4;
+const MAX_CONCURRENT_PUBLISH_JOBS = 2;
 const SW_KEEPALIVE_INTERVAL_MS = 20_000;
 
 /** @type {Map<number, { files: Array<{ base64: string, filename: string, mimeType: string, compressed?: boolean }>, failedCount: number, timerId: number }>} */
 const pendingByTab = new Map();
+/** @type {Set<string>} */
+const inFlightPublishKeys = new Set();
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 function isAllowedMediaUrl(rawUrl) {
   try {
@@ -94,13 +105,16 @@ async function optimizeImageForX(buffer, mimeType, filename) {
     const sourceBlob = new Blob([buffer], { type: lowerMime || 'image/png' });
     bitmap = await createImageBitmap(sourceBlob);
 
-    const steps = [
+    const allSteps = [
       { maxDim: 4096, quality: 0.9 },
       { maxDim: 2560, quality: 0.85 },
       { maxDim: 2048, quality: 0.78 },
       { maxDim: 1600, quality: 0.7 },
       { maxDim: 1280, quality: 0.62 },
     ];
+    // Skip expensive 4096px pass for very large (>8MB) source files
+    const steps =
+      buffer.byteLength > LARGE_IMAGE_FAST_COMPRESS_BYTES ? allSteps.slice(1) : allSteps;
 
     let bestBlob = null;
     for (const step of steps) {
@@ -183,8 +197,9 @@ async function fetchMediaAsBase64(rawUrl, fallbackFilename, fallbackMimeType, op
     };
   }
 
-  const timeoutMs = options.timeoutMs || FETCH_BASE_TIMEOUT_MS;
+  const baseTimeoutMs = options.timeoutMs || FETCH_BASE_TIMEOUT_MS;
   const maxRetries = typeof options.retries === 'number' ? options.retries : FETCH_MAX_RETRIES;
+  const deadlineAt = typeof options.deadlineAt === 'number' ? options.deadlineAt : null;
 
   let lastResult = {
     ok: false,
@@ -193,8 +208,21 @@ async function fetchMediaAsBase64(rawUrl, fallbackFilename, fallbackMimeType, op
   };
 
   for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+    let effectiveTimeoutMs = baseTimeoutMs;
+    if (deadlineAt !== null) {
+      const remaining = deadlineAt - Date.now();
+      if (remaining < 2_500) {
+        return {
+          ok: false,
+          status: 0,
+          error: 'Đã chạm giới hạn thời gian tổng của phiên tải ảnh.',
+        };
+      }
+      effectiveTimeoutMs = Math.min(baseTimeoutMs, remaining);
+    }
+
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), timeoutMs);
+    const timeout = setTimeout(() => controller.abort(), effectiveTimeoutMs);
 
     try {
       const response = await fetch(rawUrl, {
@@ -211,12 +239,32 @@ async function fetchMediaAsBase64(rawUrl, fallbackFilename, fallbackMimeType, op
         };
         // Only retry transient 5xx/429 responses; do not retry 401/403/404
         if ((response.status === 429 || response.status >= 500) && attempt < maxRetries) {
-          continue;
+          if (deadlineAt === null || deadlineAt - Date.now() > RETRY_BACKOFF_MS + 4_000) {
+            await sleep(RETRY_BACKOFF_MS);
+            continue;
+          }
         }
         return lastResult;
       }
 
+      const declaredLength = Number(response.headers.get('content-length') || '0');
+      if (Number.isFinite(declaredLength) && declaredLength > MAX_SOURCE_BYTES) {
+        return {
+          ok: false,
+          status: 413,
+          error: `Ảnh vượt quá giới hạn ${Math.round(MAX_SOURCE_BYTES / (1024 * 1024))}MB.`,
+        };
+      }
+
       const rawBuffer = await response.arrayBuffer();
+      if (rawBuffer.byteLength > MAX_SOURCE_BYTES) {
+        return {
+          ok: false,
+          status: 413,
+          error: `Ảnh vượt quá giới hạn ${Math.round(MAX_SOURCE_BYTES / (1024 * 1024))}MB.`,
+        };
+      }
+
       const headerMime = (response.headers.get('content-type') || '').split(';')[0].trim();
       const initialMime =
         headerMime && headerMime !== 'application/octet-stream'
@@ -242,13 +290,16 @@ async function fetchMediaAsBase64(rawUrl, fallbackFilename, fallbackMimeType, op
         ok: false,
         status: 0,
         error: isAbort
-          ? `Quá thời gian tải ảnh (${Math.round(timeoutMs / 1000)}s).`
+          ? `Quá thời gian tải ảnh (${Math.round(effectiveTimeoutMs / 1000)}s).`
           : err instanceof Error
             ? err.message
             : 'Không thể tải ảnh từ Mezon CDN.',
       };
       if (attempt < maxRetries) {
-        continue;
+        if (deadlineAt === null || deadlineAt - Date.now() > RETRY_BACKOFF_MS + 4_000) {
+          await sleep(RETRY_BACKOFF_MS);
+          continue;
+        }
       }
     } finally {
       clearTimeout(timeout);
@@ -266,6 +317,14 @@ function clearPendingTab(tabId) {
   }
 }
 
+function enforcePendingTabsCap() {
+  while (pendingByTab.size >= MAX_PENDING_TABS) {
+    const oldestTabId = pendingByTab.keys().next().value;
+    if (oldestTabId === undefined) break;
+    clearPendingTab(oldestTabId);
+  }
+}
+
 chrome.tabs.onRemoved.addListener((tabId) => {
   clearPendingTab(tabId);
 });
@@ -276,8 +335,23 @@ async function handlePublishToX(payload) {
     return { ok: false, error: 'URL đích phải thuộc x.com hoặc twitter.com.' };
   }
 
+  if (inFlightPublishKeys.has(intentUrl)) {
+    return { ok: false, error: 'Đang tải ảnh và mở X cho bài viết này, vui lòng đợi hoàn tất.' };
+  }
+  if (inFlightPublishKeys.size >= MAX_CONCURRENT_PUBLISH_JOBS) {
+    return { ok: false, error: 'Extension đang xử lý quá nhiều phiên đăng cùng lúc, vui lòng đợi vài giây.' };
+  }
+
   const rawImages = Array.isArray(payload?.images) ? payload.images.slice(0, MAX_X_IMAGES) : [];
   const perImageTimeoutMs = computePerImageTimeoutMs(rawImages.length);
+  const requestedBudgetMs = Number(payload?.budgetMs);
+  const batchBudgetMs =
+    Number.isFinite(requestedBudgetMs) && requestedBudgetMs >= 15_000
+      ? Math.min(290_000, requestedBudgetMs)
+      : Math.min(290_000, Math.max(40_000, 25_000 + rawImages.length * 18_000));
+  const deadlineAt = Date.now() + batchBudgetMs;
+
+  inFlightPublishKeys.add(intentUrl);
 
   // Keep MV3 Service Worker awake while downloading/compressing large batches of images
   const keepAliveTimer = setInterval(() => {
@@ -298,11 +372,13 @@ async function handlePublishToX(payload) {
             optimizeForX: true,
             timeoutMs: perImageTimeoutMs,
             retries: FETCH_MAX_RETRIES,
+            deadlineAt,
           },
         ),
     );
   } finally {
     clearInterval(keepAliveTimer);
+    inFlightPublishKeys.delete(intentUrl);
   }
 
   const files = [];
@@ -328,6 +404,7 @@ async function handlePublishToX(payload) {
   const tab = await chrome.tabs.create({ url: intentUrl, active: true });
   if (typeof tab.id === 'number' && files.length > 0) {
     clearPendingTab(tab.id);
+    enforcePendingTabsCap();
     const pendingTtlMs = computePendingTtlMs(files.length);
     const timerId = setTimeout(() => {
       pendingByTab.delete(tab.id);

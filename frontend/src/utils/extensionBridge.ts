@@ -30,6 +30,13 @@ export class ExtensionFetchError extends Error {
   }
 }
 
+export class ExtensionTimeoutError extends Error {
+  constructor(message = 'Extension phản hồi quá chậm (timeout).') {
+    super(message);
+    this.name = 'ExtensionTimeoutError';
+  }
+}
+
 export interface ExtensionPublishImage {
   url: string;
   filename: string;
@@ -85,7 +92,7 @@ function sendExtensionMessage(
 
     const timer = window.setTimeout(() => {
       cleanup();
-      reject(new Error('Extension phản hồi quá chậm (timeout).'));
+      reject(new ExtensionTimeoutError('Extension phản hồi quá chậm (timeout).'));
     }, timeoutMs);
 
     const onMessage = (event: MessageEvent) => {
@@ -162,7 +169,13 @@ export async function publishToXViaExtension(payload: {
   images: ExtensionPublishImage[];
 }): Promise<ExtensionPublishResult> {
   const timeoutMs = computePublishTimeoutMs(payload.images.length);
-  const response = await sendExtensionMessage('MEZON_X_PUBLISH_TO_X', payload, timeoutMs);
+  // Reserve 8s headroom so background.js finishes and replies before frontend times out
+  const budgetMs = Math.max(20_000, timeoutMs - 8_000);
+  const response = await sendExtensionMessage(
+    'MEZON_X_PUBLISH_TO_X',
+    { ...payload, budgetMs },
+    timeoutMs,
+  );
   if (!response.ok) {
     throw new Error(response.error || 'Extension không thể mở X và đính kèm ảnh.');
   }

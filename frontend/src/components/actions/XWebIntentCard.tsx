@@ -11,7 +11,11 @@ import {
 import { useMemo, useState } from 'react';
 import { apiClient } from '../../api/client';
 import type { PostAttachment } from '../../types/post';
-import { publishToXViaExtension, useMezonExtension } from '../../utils/extensionBridge';
+import {
+  ExtensionTimeoutError,
+  publishToXViaExtension,
+  useMezonExtension,
+} from '../../utils/extensionBridge';
 import { isImageAttachment, isMezonCdnUrl } from '../../utils/imageClipboard';
 import {
   buildXWebIntentUrl,
@@ -144,8 +148,13 @@ export function XWebIntentCard({
           failedCount: result.failedCount,
         });
         return;
-      } catch {
-        // Gracefully fall back to standard X Web Intent if extension fails
+      } catch (err) {
+        // On timeout or concurrent-lock error, avoid opening a duplicate second X tab
+        if (err instanceof ExtensionTimeoutError) {
+          onOpened?.(intentUrl, { autoAttachedCount: 0, failedCount: attachableImages.length });
+          return;
+        }
+        // Gracefully fall back to standard X Web Intent on immediate extension bridge failure
       } finally {
         setPublishingWithExt(false);
       }
