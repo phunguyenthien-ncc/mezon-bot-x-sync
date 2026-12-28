@@ -58,7 +58,7 @@ export function MultiPlatformPublishCard({
     facebook: '',
     threads: '',
   });
-  const [scheduleMode, setScheduleMode] = useState<'now' | 'later'>('now');
+  const [scheduleMode, setScheduleMode] = useState<'immediate' | 'now' | 'later'>('now');
   const [scheduledLocal, setScheduledLocal] = useState<string>(() => {
     const next = new Date(Date.now() + 15 * 60 * 1000);
     return toDatetimeLocalValue(next);
@@ -194,6 +194,68 @@ export function MultiPlatformPublishCard({
     }
   };
 
+  const handlePublishSelectedNow = async () => {
+    if (chosenPlatforms.length === 0) {
+      onNotify('Vui lòng chọn ít nhất 1 nền tảng (Facebook hoặc Threads).', 'error');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const nowIso = new Date().toISOString();
+      const scheduledPubs = await Promise.all(
+        chosenPlatforms.map((platform) =>
+          apiClient.schedulePostPublication(postId, {
+            platform,
+            social_account_id: selectedAccountIds[platform] || null,
+            scheduled_at: nowIso,
+            status: 'approved',
+          }),
+        ),
+      );
+
+      const finalPubs = await Promise.all(
+        scheduledPubs.map((pub) =>
+          pub.status === 'published' ? Promise.resolve(pub) : apiClient.publishPublicationNow(pub.id),
+        ),
+      );
+
+      let merged = [...publications];
+      for (const updated of finalPubs) {
+        const idx = merged.findIndex(
+          (p) => p.id === updated.id || p.platform === updated.platform,
+        );
+        if (idx >= 0) {
+          merged[idx] = updated;
+        } else {
+          merged.push(updated);
+        }
+      }
+      onPublicationsChange(merged);
+
+      const succeeded = finalPubs.filter((p) => p.status === 'published');
+      const failed = finalPubs.filter((p) => p.status === 'failed');
+      if (failed.length === 0) {
+        onNotify(
+          `Đã đăng ngay thành công lên ${succeeded.map((p) => PLATFORM_LABELS[p.platform]).join(' & ')}!`,
+          'success',
+        );
+      } else {
+        onNotify(
+          failed.map((p) => `${PLATFORM_LABELS[p.platform]}: ${p.lastError || 'Thất bại'}`).join(' | '),
+          'error',
+        );
+      }
+    } catch (err) {
+      onNotify(
+        err instanceof Error ? err.message : 'Đăng ngay lập tức thất bại.',
+        'error',
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const handleRetry = async (pub: PostPublication) => {
     setRetryingId(pub.id);
     try {
@@ -231,7 +293,7 @@ export function MultiPlatformPublishCard({
     <section className="card multi-platform-card" aria-label="Xuất bản đa nền tảng">
       <div className="section-header" style={{ marginBottom: 12 }}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-          <span className="step-kicker">Đa nền tảng (API tự động)</span>
+          <span className="step-kicker">Đăng lên mạng xã hội</span>
           <h2 className="section-title" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
             <Globe size={15} />
             Facebook Page &amp; Threads
@@ -242,34 +304,30 @@ export function MultiPlatformPublishCard({
         </Link>
       </div>
 
-      {/* Existing per-platform status rows */}
-      <div className="mp-status-list">
-        {TARGET_PLATFORMS.map((platform) => {
-          const pub = pubByPlatform[platform];
-          const isFailed = pub?.status === 'failed';
-          const isPublished = pub?.status === 'published';
-          const isBusy = retryingId === pub?.id || publishingNowId === pub?.id;
+      {/* Existing per-platform status rows (only shown when at least one platform has a publication) */}
+      {publications.length > 0 && (
+        <div className="mp-status-list">
+          {TARGET_PLATFORMS.map((platform) => {
+            const pub = pubByPlatform[platform];
+            if (!pub) return null;
+            const isFailed = pub.status === 'failed';
+            const isPublished = pub.status === 'published';
+            const isBusy = retryingId === pub.id || publishingNowId === pub.id;
 
-          return (
-            <div
-              key={platform}
-              className={`mp-status-row${isFailed ? ' is-failed' : ''}${isPublished ? ' is-published' : ''}`}
-            >
-              <div className="mp-status-row-top">
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-                  <span className={`mp-platform-pill mp-${platform}`}>
-                    {PLATFORM_LABELS[platform]}
-                  </span>
-                  {pub ? (
-                    <PublicationStatusBadge publication={pub} showPlatform={false} />
-                  ) : (
-                    <span className="text-muted" style={{ fontSize: 12 }}>
-                      Chưa lên lịch
+            return (
+              <div
+                key={platform}
+                className={`mp-status-row${isFailed ? ' is-failed' : ''}${isPublished ? ' is-published' : ''}`}
+              >
+                <div className="mp-status-row-top">
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                    <span className={`mp-platform-pill mp-${platform}`}>
+                      {PLATFORM_LABELS[platform]}
                     </span>
-                  )}
-                </div>
+                    <PublicationStatusBadge publication={pub} showPlatform={false} />
+                  </div>
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                   {pub && isPublished && pub.externalUrl && (
                     <a
                       href={pub.externalUrl}
@@ -282,24 +340,22 @@ export function MultiPlatformPublishCard({
                     </a>
                   )}
 
-                  {pub &&
-                    platform === 'facebook' &&
-                    (pub.status === 'approved' || pub.status === 'pending') && (
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-ghost"
-                        onClick={() => void handlePublishNow(pub)}
-                        disabled={isBusy}
-                        title="Gọi FacebookPublisher đăng ngay bài này lên Facebook Page"
-                      >
-                        {publishingNowId === pub.id ? (
-                          <Loader2 size={12} className="spin" />
-                        ) : (
-                          <Zap size={12} />
-                        )}
-                        Đăng ngay
-                      </button>
-                    )}
+                  {pub && (pub.status === 'approved' || pub.status === 'pending') && (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost"
+                      onClick={() => void handlePublishNow(pub)}
+                      disabled={isBusy}
+                      title={`Đăng ngay bài này lên ${PLATFORM_LABELS[platform]}`}
+                    >
+                      {publishingNowId === pub.id ? (
+                        <Loader2 size={12} className="spin" />
+                      ) : (
+                        <Zap size={12} />
+                      )}
+                      Đăng ngay
+                    </button>
+                  )}
 
                   {pub && isFailed && (
                     <button
@@ -355,7 +411,8 @@ export function MultiPlatformPublishCard({
             </div>
           );
         })}
-      </div>
+        </div>
+      )}
 
       {/* Platform selection + scheduling form */}
       <div className="mp-scheduler-box">
@@ -411,7 +468,7 @@ export function MultiPlatformPublishCard({
                       </select>
                     ) : (
                       <div className="mp-no-account-hint">
-                        <span>Chưa có tài khoản {PLATFORM_LABELS[platform]} đang bật (sẽ dùng .env nếu có).</span>{' '}
+                        <span>Chưa có tài khoản {PLATFORM_LABELS[platform]} nào đang bật.</span>{' '}
                         <Link to="/social-accounts" className="link-btn">
                           Cấu hình →
                         </Link>
@@ -425,21 +482,33 @@ export function MultiPlatformPublishCard({
         </div>
 
         <div className="mp-schedule-row">
-          <div className="mp-field-label">Thời điểm đăng (`scheduled_at`)</div>
-          <div className="mp-timing-tabs" role="radiogroup" aria-label="Thời điểm đăng">
+          <div className="mp-field-label">Hình thức đăng</div>
+          <div
+            className="mp-timing-tabs"
+            role="radiogroup"
+            aria-label="Hình thức đăng"
+            style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}
+          >
+            <button
+              type="button"
+              className={`mp-timing-btn${scheduleMode === 'immediate' ? ' active' : ''}`}
+              onClick={() => setScheduleMode('immediate')}
+            >
+              Đăng ngay
+            </button>
             <button
               type="button"
               className={`mp-timing-btn${scheduleMode === 'now' ? ' active' : ''}`}
               onClick={() => setScheduleMode('now')}
             >
-              Đăng ngay khi chạy cron
+              Chờ tự động đăng
             </button>
             <button
               type="button"
               className={`mp-timing-btn${scheduleMode === 'later' ? ' active' : ''}`}
               onClick={() => setScheduleMode('later')}
             >
-              Hẹn giờ cụ thể
+              Hẹn giờ
             </button>
           </div>
 
@@ -473,18 +542,32 @@ export function MultiPlatformPublishCard({
           type="button"
           className="btn btn-accent btn-full"
           style={{ marginTop: 10 }}
-          onClick={() => void handleScheduleSelected()}
+          onClick={() =>
+            void (scheduleMode === 'immediate'
+              ? handlePublishSelectedNow()
+              : handleScheduleSelected())
+          }
           disabled={submitting || chosenPlatforms.length === 0}
         >
           {submitting ? (
             <>
               <Loader2 size={15} className="spin" />
-              Đang lưu lịch đăng...
+              {scheduleMode === 'immediate' ? 'Đang đăng ngay...' : 'Đang lưu lịch đăng...'}
+            </>
+          ) : scheduleMode === 'immediate' ? (
+            <>
+              <Zap size={14} />
+              Đăng ngay lập tức
+            </>
+          ) : scheduleMode === 'later' ? (
+            <>
+              <Send size={14} />
+              Duyệt &amp; Hẹn giờ đăng
             </>
           ) : (
             <>
               <Send size={14} />
-              {scheduleMode === 'later' ? 'Duyệt & Hẹn giờ đăng' : 'Duyệt đăng đa nền tảng'}
+              Duyệt chờ tự động đăng
             </>
           )}
         </button>

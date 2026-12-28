@@ -3,6 +3,8 @@ import type {
   BulkCreateFixedAlarmsPayload,
   BulkDeleteQueuePayload,
   BulkDeleteQueueResponse,
+  BulkSchedulePublicationsPayload,
+  BulkSchedulePublicationsResponse,
   ClanInviteSettings,
   CreateFixedAlarmPayload,
   FixedAlarm,
@@ -313,5 +315,14 @@ export const apiClient = {
         method: 'POST',
       },
     );
+  },
+
+  bulkSchedulePublications(
+    payload: BulkSchedulePublicationsPayload,
+  ): Promise<BulkSchedulePublicationsResponse> {
+    return requestJson<BulkSchedulePublicationsResponse>('/api/publications/bulk-schedule', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
   },
 };

@@ -7,7 +7,7 @@ import {
   Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { PublicationStatus, SocialAccount, SocialPlatform } from '@prisma/client';
+import { PostStatus, PublicationStatus, SocialAccount, SocialPlatform } from '@prisma/client';
 import { decryptToken, encryptToken } from '../common/token-crypto';
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
 import type { PostAttachment } from '../posts/posts.types';
@@ -49,6 +49,14 @@ export interface SchedulePublicationInput {
   social_account_id?: string | null;
   scheduled_at?: string | null;
   status?: PublicationStatus;
+}
+
+export interface BulkSchedulePublicationsInput {
+  post_ids: string[];
+  platforms: SocialPlatform[];
+  start_date?: string;
+  time_slots: string[];
+  timezone_offset_minutes?: number;
 }
 
 @Injectable()
@@ -272,6 +280,151 @@ export class PublicationsService {
         scheduledAt: new Date(),
       },
     });
+  }
+
+  private expandBulkSlotDates(
+    count: number,
+    startDate: string,
+    timeSlots: string[],
+    timezoneOffsetMinutes = -420,
+  ): { scheduledDates: Date[]; sortedSlots: string[] } {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(startDate);
+    if (!match) {
+      throw new BadRequestException('start_date không hợp lệ (cần YYYY-MM-DD)');
+    }
+    const year = Number(match[1]);
+    const month = Number(match[2]);
+    const day = Number(match[3]);
+
+    const sortedSlots = [...new Set(timeSlots)].sort();
+    if (sortedSlots.length === 0) {
+      throw new BadRequestException('Cần chọn ít nhất 1 khung giờ');
+    }
+
+    const parsedSlots = sortedSlots.map((slot) => {
+      const [h, m] = slot.split(':').map(Number);
+      return { h, m };
+    });
+
+    const nowMs = Date.now();
+    const scheduledDates: Date[] = [];
+    const maxDays = Math.ceil(count / parsedSlots.length) + 7;
+
+    for (let dayOffset = 0; dayOffset < maxDays && scheduledDates.length < count; dayOffset += 1) {
+      for (const { h, m } of parsedSlots) {
+        const candidateMs =
+          Date.UTC(year, month - 1, day + dayOffset, h, m, 0, 0) +
+          timezoneOffsetMinutes * 60_000;
+        if (candidateMs >= nowMs - 60_000) {
+          scheduledDates.push(new Date(candidateMs));
+          if (scheduledDates.length >= count) break;
+        }
+      }
+    }
+
+    if (scheduledDates.length < count) {
+      throw new BadRequestException('Không thể tạo đủ khung giờ hợp lệ trong tương lai');
+    }
+
+    return { scheduledDates, sortedSlots };
+  }
+
+  async bulkSchedulePublications(input: BulkSchedulePublicationsInput) {
+    const orderedUniquePostIds = [...new Set(input.post_ids)];
+    const uniquePlatforms = [...new Set(input.platforms)];
+
+    if (orderedUniquePostIds.length === 0 || uniquePlatforms.length === 0) {
+      throw new BadRequestException('Cần chọn ít nhất 1 bài viết và 1 nền tảng');
+    }
+
+    const existingPosts = await this.prisma.post.findMany({
+      where: { id: { in: orderedUniquePostIds } },
+      select: { id: true },
+    });
+    const existingPostIdSet = new Set(existingPosts.map((p) => p.id));
+    const validOrderedPostIds = orderedUniquePostIds.filter((id) => existingPostIdSet.has(id));
+
+    if (validOrderedPostIds.length === 0) {
+      throw new NotFoundException('Không tìm thấy bài viết hợp lệ để xếp lịch');
+    }
+
+    const tzOffset = input.timezone_offset_minutes ?? -420;
+    const nowLocal = new Date(Date.now() - tzOffset * 60_000);
+    const startDate = input.start_date ?? nowLocal.toISOString().slice(0, 10);
+    const { scheduledDates, sortedSlots } = this.expandBulkSlotDates(
+      validOrderedPostIds.length,
+      startDate,
+      input.time_slots,
+      tzOffset,
+    );
+
+    const defaultAccountByPlatform = new Map<SocialPlatform, string | null>();
+    for (const platform of uniquePlatforms) {
+      const account = await this.prisma.socialAccount.findFirst({
+        where: { platform, isActive: true },
+        orderBy: { createdAt: 'asc' },
+        select: { id: true },
+      });
+      defaultAccountByPlatform.set(platform, account?.id ?? null);
+    }
+
+    const results = await this.prisma.$transaction(async (tx) => {
+      const upserted = [];
+      for (let i = 0; i < validOrderedPostIds.length; i += 1) {
+        const postId = validOrderedPostIds[i];
+        const scheduledAt = scheduledDates[i];
+
+        for (const platform of uniquePlatforms) {
+          const socialAccountId = defaultAccountByPlatform.get(platform) ?? null;
+          const pub = await tx.postPublication.upsert({
+            where: {
+              postId_platform: {
+                postId,
+                platform,
+              },
+            },
+            create: {
+              postId,
+              socialAccountId,
+              platform,
+              status: PublicationStatus.approved,
+              scheduledAt,
+              retryCount: 0,
+              lastError: null,
+            },
+            update: {
+              socialAccountId,
+              status: PublicationStatus.approved,
+              scheduledAt,
+              retryCount: 0,
+              lastError: null,
+            },
+          });
+          upserted.push(pub);
+        }
+      }
+      await tx.post.updateMany({
+        where: {
+          id: { in: validOrderedPostIds },
+          status: PostStatus.pending,
+        },
+        data: {
+          status: PostStatus.scheduled,
+        },
+      });
+      return upserted;
+    });
+
+    this.logger.log(
+      `Bulk scheduled ${validOrderedPostIds.length} post(s) across [${uniquePlatforms.join(', ')}] using slots [${sortedSlots.join(', ')}]`,
+    );
+
+    return {
+      scheduledPostsCount: validOrderedPostIds.length,
+      createdOrUpdatedCount: results.length,
+      scheduledTimes: scheduledDates.map((d) => d.toISOString()),
+      timeSlots: sortedSlots,
+    };
   }
 
   async publishNow(publicationId: string) {

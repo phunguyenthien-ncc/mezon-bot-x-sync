@@ -260,7 +260,7 @@ export function XWebIntentCard({
       </p>
 
       <details className="intent-details">
-        <summary>Xem URL X Web Intent</summary>
+        <summary>Xem đường dẫn đăng bài</summary>
         <div className="intent-url-box">
           <code className="intent-url-code">{intentUrl}</code>
           <button type="button" className="btn btn-sm" onClick={() => void handleCopyUrl()}>
