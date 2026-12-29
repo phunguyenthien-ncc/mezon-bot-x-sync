@@ -11,6 +11,7 @@ import {
   Plus,
   RefreshCw,
   ShieldCheck,
+  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
@@ -105,6 +106,7 @@ export function SocialAccountsPage() {
   const [formExternalId, setFormExternalId] = useState('');
   const [formAccessToken, setFormAccessToken] = useState('');
   const [showToken, setShowToken] = useState(false);
+  const [inspectingToken, setInspectingToken] = useState(false);
   const [formTokenExpiresAt, setFormTokenExpiresAt] = useState('');
   const [formIsActive, setFormIsActive] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -196,6 +198,36 @@ export function SocialAccountsPage() {
     }
     const target = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
     setFormTokenExpiresAt(toDatetimeLocal(target.toISOString()));
+  };
+
+  const handleInspectToken = async () => {
+    const token = formAccessToken.trim();
+    if (!token) {
+      showToast('Hãy dán Access Token trước khi tự động lấy thông tin.', 'error');
+      return;
+    }
+    setInspectingToken(true);
+    try {
+      const info = await apiClient.inspectSocialToken({
+        platform: formPlatform,
+        access_token: token,
+      });
+      if (!editingAccount) {
+        setFormExternalId(info.externalId);
+      }
+      setFormAccountName(info.accountName);
+      if (formPlatform === 'threads' && !formTokenExpiresAt.trim()) {
+        setExpiryDaysPreset(60);
+      }
+      showToast(`Đã nhận diện ${info.accountName} (ID: ${info.externalId}).`, 'success');
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Không thể đọc thông tin từ Access Token này.',
+        'error',
+      );
+    } finally {
+      setInspectingToken(false);
+    }
   };
 
   const handleSubmitForm = async (e: React.FormEvent) => {
@@ -426,7 +458,7 @@ export function SocialAccountsPage() {
               />
             </label>
 
-            <label className="form-field">
+            <div className="form-field">
               <span className="mp-field-label">
                 Access Token {editingAccount ? '(để trống nếu giữ token cũ)' : ''}
               </span>
@@ -448,7 +480,22 @@ export function SocialAccountsPage() {
                   {showToken ? <EyeOff size={14} /> : <Eye size={14} />}
                 </button>
               </div>
-            </label>
+              <div className="token-preset-row">
+                <button
+                  type="button"
+                  className="ai-preset-chip"
+                  disabled={inspectingToken || !formAccessToken.trim()}
+                  onClick={() => void handleInspectToken()}
+                >
+                  {inspectingToken ? (
+                    <Loader2 size={12} className="spin" />
+                  ) : (
+                    <Sparkles size={12} />
+                  )}
+                  Tự lấy ID &amp; Tên từ Token
+                </button>
+              </div>
+            </div>
 
             <div className="form-field">
               <span className="mp-field-label">Thời hạn Token (tùy chọn)</span>
