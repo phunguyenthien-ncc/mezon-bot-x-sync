@@ -2,7 +2,7 @@ import { Eye, Globe, Link2, Monitor, Moon, Smartphone, Sun } from 'lucide-react'
 import { Fragment, useState } from 'react';
 import type { PostAttachment } from '../../types/post';
 import { isImageAttachment } from '../../utils/imageClipboard';
-import { formatClanInviteLine, resolveXWebIntentParts } from '../../utils/xWebIntent';
+import { resolveXWebIntentParts } from '../../utils/xWebIntent';
 
 type PreviewPlatform = 'x' | 'threads' | 'facebook';
 
@@ -16,6 +16,7 @@ interface LiveXPreviewProps {
   includeClanInvite?: boolean;
   clanInviteUrl?: string;
   clanInvitePrefix?: string;
+  socialFooterText?: string;
   attachments: PostAttachment[];
 }
 
@@ -48,18 +49,13 @@ function buildCombinedMultiPlatformText(params: {
   text: string;
   includeUrl: boolean;
   customUrl: string;
-  includeClanInvite: boolean;
-  clanInviteUrl: string;
-  clanInvitePrefix: string;
+  socialFooterText: string;
 }): string {
   let out = (params.text ?? '').trim();
 
-  if (params.includeClanInvite) {
-    const clanLine = formatClanInviteLine(params.clanInviteUrl, params.clanInvitePrefix);
-    const clanUrl = params.clanInviteUrl.trim();
-    if (clanLine && (!clanUrl || !out.includes(clanUrl))) {
-      out = out ? `${out}\n\n${clanLine}` : clanLine;
-    }
+  const footer = params.socialFooterText.trim();
+  if (footer && !out.includes(footer)) {
+    out = out ? `${out}\n\n${footer}` : footer;
   }
 
   const url = params.includeUrl ? params.customUrl.trim() : '';
@@ -87,6 +83,7 @@ export function LiveXPreview({
   includeClanInvite = false,
   clanInviteUrl = '',
   clanInvitePrefix = '',
+  socialFooterText = '',
   attachments,
 }: LiveXPreviewProps) {
   const [platform, setPlatform] = useState<PreviewPlatform>('x');
@@ -113,9 +110,7 @@ export function LiveXPreview({
     text,
     includeUrl,
     customUrl,
-    includeClanInvite,
-    clanInviteUrl,
-    clanInvitePrefix,
+    socialFooterText,
   });
   const threadsFormatted = truncateUnicode(combinedText, THREADS_MAX_CHARS);
 

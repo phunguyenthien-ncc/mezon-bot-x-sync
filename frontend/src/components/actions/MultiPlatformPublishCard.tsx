@@ -29,6 +29,8 @@ const THREADS_MAX_CHARS = 500;
 interface MultiPlatformPublishCardProps {
   postId: string;
   content: string;
+  socialFooterText?: string;
+  customUrl?: string;
   attachments: PostAttachment[];
   publications: PostPublication[];
   onPublicationsChange: (next: PostPublication[]) => void;
@@ -43,6 +45,8 @@ function toDatetimeLocalValue(date: Date): string {
 export function MultiPlatformPublishCard({
   postId,
   content,
+  socialFooterText = '',
+  customUrl = '',
   attachments,
   publications,
   onPublicationsChange,
@@ -114,7 +118,18 @@ export function MultiPlatformPublishCard({
   }, [accounts]);
 
   const imageCount = useMemo(() => attachments.filter(isImageAttachment).length, [attachments]);
-  const contentLength = content.trim().length;
+  const contentLength = useMemo(() => {
+    let text = content.trim();
+    const footer = socialFooterText.trim();
+    if (footer && !text.includes(footer)) {
+      text = text ? `${text}\n\n${footer}` : footer;
+    }
+    const url = customUrl.trim();
+    if (url && !text.includes(url)) {
+      text = text ? `${text}\n\n${url}` : url;
+    }
+    return [...text].length;
+  }, [content, socialFooterText, customUrl]);
   const threadsOverLimit = selectedPlatforms.threads && contentLength > THREADS_MAX_CHARS;
 
   const chosenPlatforms = TARGET_PLATFORMS.filter((p) => selectedPlatforms[p]);

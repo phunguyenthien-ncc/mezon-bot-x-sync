@@ -98,12 +98,16 @@ export interface UpdatePostPayload {
 export interface ClanInviteSettings {
   clanInviteUrl: string | null;
   clanInvitePrefix: string;
+  socialFooterEnabled: boolean;
+  socialFooterText: string;
   updatedAt: string | null;
 }
 
 export interface UpdateClanInviteSettingsPayload {
   clan_invite_url?: string | null;
   clan_invite_prefix?: string;
+  social_footer_enabled?: boolean;
+  social_footer_text?: string;
 }
 
 export interface UpsertAlarmPayload {

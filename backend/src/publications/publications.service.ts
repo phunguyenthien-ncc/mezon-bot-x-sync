@@ -12,14 +12,10 @@ import { decryptToken, encryptToken } from '../common/token-crypto';
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
 import type { PostAttachment } from '../posts/posts.types';
 import { PrismaService } from '../prisma/prisma.service';
-import {
-  DEFAULT_CLAN_INVITE_PREFIX,
-  DEFAULT_CLAN_INVITE_URL,
-  DEFAULT_SETTING_ID,
-} from '../settings/settings.service';
+import { composeSocialContentWithFooter } from '../settings/settings.service';
 import { redactAccessToken } from './facebook.publisher';
 import { PUBLISHER_ADAPTERS, type PublisherAdapter } from './publisher.interface';
-import { appendClanInviteToContent, ThreadsPublisher } from './threads.publisher';
+import { ThreadsPublisher } from './threads.publisher';
 
 export interface SafeSocialAccount {
   id: string;
@@ -482,7 +478,7 @@ export class PublicationsService {
         ? (existing.post.attachments as unknown as PostAttachment[])
         : [];
       const baseContent = existing.post.finalContent || existing.post.rawContent || '';
-      const content = await this.appendClanInviteIfConfigured(baseContent);
+      const content = await composeSocialContentWithFooter(this.prisma, baseContent);
 
       const result = await adapter.publish({
         postId: existing.post.id,
@@ -590,9 +586,8 @@ export class PublicationsService {
       : [];
 
     try {
-      const content = await this.appendClanInviteIfConfigured(
-        post.finalContent || post.rawContent,
-      );
+      const baseContent = post.finalContent || post.rawContent;
+      const content = await composeSocialContentWithFooter(this.prisma, baseContent);
       const result = await publisher.publish({
         postId: post.id,
         content,
@@ -684,23 +679,6 @@ export class PublicationsService {
     }
 
     throw new BadRequestException(`Nền tảng ${input.platform} chưa hỗ trợ tự lấy thông tin từ token.`);
-  }
-
-  private async appendClanInviteIfConfigured(content: string): Promise<string> {
-    if (!this.prisma.appSetting) {
-      return content;
-    }
-    try {
-      const setting = await this.prisma.appSetting.findUnique({
-        where: { id: DEFAULT_SETTING_ID },
-        select: { clanInviteUrl: true, clanInvitePrefix: true },
-      });
-      const clanInviteUrl = setting ? setting.clanInviteUrl : DEFAULT_CLAN_INVITE_URL;
-      const clanInvitePrefix = setting ? setting.clanInvitePrefix : DEFAULT_CLAN_INVITE_PREFIX;
-      return appendClanInviteToContent(content, clanInviteUrl, clanInvitePrefix);
-    } catch {
-      return content;
-    }
   }
 
   private async resolvePublishCredentials(

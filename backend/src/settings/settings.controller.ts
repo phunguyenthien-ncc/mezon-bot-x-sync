@@ -24,9 +24,19 @@ const updateClanInviteSettingsSchema = z
       .max(200, 'Chữ dẫn tối đa 200 ký tự')
       .transform((value) => value.trim())
       .optional(),
+    social_footer_enabled: z.boolean().optional(),
+    social_footer_text: z
+      .string()
+      .max(500, 'Nội dung cuối bài Facebook/Threads tối đa 500 ký tự')
+      .transform((value) => value.trim())
+      .optional(),
   })
   .refine(
-    (data) => data.clan_invite_url !== undefined || data.clan_invite_prefix !== undefined,
+    (data) =>
+      data.clan_invite_url !== undefined ||
+      data.clan_invite_prefix !== undefined ||
+      data.social_footer_enabled !== undefined ||
+      data.social_footer_text !== undefined,
     { message: 'Cần cung cấp ít nhất một trường để cập nhật' },
   );
 
