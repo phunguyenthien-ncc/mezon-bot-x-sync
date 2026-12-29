@@ -13,8 +13,17 @@ import { APP_CONFIG, type AppConfig } from '../config/app-config';
 import { MezonBotService } from '../mezon/mezon-bot.service';
 import type { PostAttachment } from '../posts/posts.types';
 import { PrismaService } from '../prisma/prisma.service';
+import {
+  DEFAULT_CLAN_INVITE_PREFIX,
+  DEFAULT_CLAN_INVITE_URL,
+  DEFAULT_SETTING_ID,
+} from '../settings/settings.service';
 import { PUBLISHER_ADAPTERS, type PublisherAdapter } from './publisher.interface';
-import { redactAccessToken, ThreadsPublishError } from './threads.publisher';
+import {
+  appendClanInviteToContent,
+  redactAccessToken,
+  ThreadsPublishError,
+} from './threads.publisher';
 
 export const MAX_PUBLISH_RETRIES = 3;
 export const BASE_RETRY_DELAY_MS = 2 * 60_000; // 2m -> 4m -> 8m
@@ -189,9 +198,22 @@ export class PublishSchedulerCronService {
         ? (item.post.attachments as unknown as PostAttachment[])
         : [];
 
+      let content = item.post.finalContent || item.post.rawContent;
+      if (item.post.includeClanInvite && this.prisma.appSetting) {
+        const setting = await this.prisma.appSetting
+          .findUnique({
+            where: { id: DEFAULT_SETTING_ID },
+            select: { clanInviteUrl: true, clanInvitePrefix: true },
+          })
+          .catch(() => null);
+        const clanInviteUrl = setting ? setting.clanInviteUrl : DEFAULT_CLAN_INVITE_URL;
+        const clanInvitePrefix = setting ? setting.clanInvitePrefix : DEFAULT_CLAN_INVITE_PREFIX;
+        content = appendClanInviteToContent(content, clanInviteUrl, clanInvitePrefix);
+      }
+
       const result = await adapter.publish({
         postId: item.postId,
-        content: item.post.finalContent || item.post.rawContent,
+        content,
         includeUrl: item.post.includeUrl,
         customUrl: item.post.customUrl,
         attachments,

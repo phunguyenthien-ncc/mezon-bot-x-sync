@@ -95,7 +95,7 @@ export function CommandPalette() {
       },
       {
         id: 'filter-posted',
-        label: 'Lọc bài viết Đã đăng lên X',
+        label: 'Lọc bài viết Đã đăng',
         hint: 'Trạng thái',
         icon: <CheckCircle2 size={15} />,
         run: () => navigate('/?status=posted'),

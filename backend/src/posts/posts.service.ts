@@ -270,14 +270,35 @@ export class PostsService {
       };
     }
 
-    const where: Prisma.PostWhereInput = { ...baseWhere };
-    if (query.status) {
-      where.status = query.status;
-    }
+    const postedCondition: Prisma.PostWhereInput =
+      query.platform === 'x'
+        ? { status: PostStatus.posted }
+        : query.platform === SocialPlatform.facebook || query.platform === SocialPlatform.threads
+          ? {
+              publications: {
+                some: {
+                  platform: query.platform,
+                  status: PublicationStatus.published,
+                },
+              },
+            }
+          : {
+              OR: [
+                { status: PostStatus.posted },
+                { publications: { some: { status: PublicationStatus.published } } },
+              ],
+            };
+
+    const where: Prisma.PostWhereInput =
+      query.status === PostStatus.posted
+        ? { AND: [baseWhere, postedCondition] }
+        : query.status
+          ? { ...baseWhere, status: query.status }
+          : { ...baseWhere };
 
     const skip = (query.page - 1) * query.limit;
     const orderBy = this.resolveOrderBy(query.sort);
-    const [items, total, groupedCounts] = await this.prisma.$transaction([
+    const [items, total, groupedCounts, multiPlatformPostedCount] = await this.prisma.$transaction([
       this.prisma.post.findMany({
         where,
         orderBy,
@@ -298,6 +319,9 @@ export class PostsService {
         _count: { _all: true },
         orderBy: { status: 'asc' },
       }),
+      this.prisma.post.count({
+        where: { AND: [baseWhere, postedCondition] },
+      }),
     ]);
 
     const statusCounts: PostStatusCounts = {
@@ -312,6 +336,7 @@ export class PostsService {
       statusCounts[row.status] = count;
       statusCounts.all += count;
     }
+    statusCounts.posted = multiPlatformPostedCount;
 
     const signedItems = await this.refreshPostsAttachments(items);
 

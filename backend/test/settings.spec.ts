@@ -2,6 +2,7 @@ import { BadRequestException } from '@nestjs/common';
 import { SettingsController } from '../src/settings/settings.controller';
 import {
   DEFAULT_CLAN_INVITE_PREFIX,
+  DEFAULT_CLAN_INVITE_URL,
   DEFAULT_SETTING_ID,
   SettingsService,
 } from '../src/settings/settings.service';
@@ -19,7 +20,7 @@ describe('SettingsService & SettingsController (Clan Invite)', () => {
     const result = await service.getClanInviteSettings();
 
     expect(result).toEqual({
-      clanInviteUrl: null,
+      clanInviteUrl: DEFAULT_CLAN_INVITE_URL,
       clanInvitePrefix: DEFAULT_CLAN_INVITE_PREFIX,
       updatedAt: null,
     });
@@ -88,7 +89,7 @@ describe('SettingsService & SettingsController (Clan Invite)', () => {
       controller.updateClanInvite({ clan_invite_url: 'javascript:alert(1)' }),
     ).rejects.toThrow(BadRequestException);
     await expect(
-      controller.updateClanInvite({ clan_invite_prefix: 'a'.repeat(121) }),
+      controller.updateClanInvite({ clan_invite_prefix: 'a'.repeat(201) }),
     ).rejects.toThrow(BadRequestException);
   });
 });

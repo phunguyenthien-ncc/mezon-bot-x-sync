@@ -102,6 +102,7 @@ const bulkDeleteQueueSchema = z
 
 const summarizePostSchema = z.object({
   content: z.string().max(10_000).optional(),
+  platform: z.enum(PLATFORM_FILTER_VALUES).default('x'),
   previous_summary: z.string().max(5_000).optional(),
   feedback: z.string().trim().max(1_000).optional(),
 });
@@ -182,6 +183,7 @@ export class PostsController {
 
     return this.llmService.summarizePost({
       sourceText,
+      platform: parsed.data.platform,
       previousSummary: parsed.data.previous_summary,
       feedback: parsed.data.feedback,
     });

@@ -269,6 +269,19 @@ export const apiClient = {
     });
   },
 
+  inspectSocialToken(payload: {
+    platform: 'facebook' | 'threads';
+    access_token: string;
+  }): Promise<{ externalId: string; accountName: string }> {
+    return requestJson<{ externalId: string; accountName: string }>(
+      '/api/social-accounts/inspect-token',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+    );
+  },
+
   updateSocialAccount(id: string, payload: UpdateSocialAccountPayload): Promise<SocialAccount> {
     return requestJson<SocialAccount>(`/api/social-accounts/${encodeURIComponent(id)}`, {
       method: 'PATCH',

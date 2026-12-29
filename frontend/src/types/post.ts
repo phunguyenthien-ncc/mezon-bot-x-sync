@@ -132,8 +132,11 @@ export interface BulkDeleteQueueResponse {
   deletedCount: number;
 }
 
+export type SummarizePlatform = 'x' | 'threads' | 'facebook';
+
 export interface SummarizePostPayload {
   content?: string;
+  platform?: SummarizePlatform;
   previous_summary?: string;
   feedback?: string;
 }
@@ -141,6 +144,7 @@ export interface SummarizePostPayload {
 export interface SummarizePostResponse {
   summary: string;
   model: string;
+  platform?: SummarizePlatform;
 }
 
 export interface MezonContact {

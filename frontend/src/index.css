@@ -4296,3 +4296,241 @@ kbd {
 .toggle-switch.on .toggle-switch-knob {
   transform: translateX(18px);
 }
+
+/* ==========================================================================
+   MULTI-PLATFORM STUDIO UPGRADE (PHASES 1 - 3)
+   ========================================================================== */
+
+/* Phase 1: Multi-Platform Character Limit Pills */
+.platform-limit-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.limit-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2.5px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  background: var(--surface-secondary);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.limit-pill.ok {
+  background: var(--status-posted-bg);
+  border-color: transparent;
+  color: var(--status-posted-fg);
+}
+
+.limit-pill.over {
+  background: var(--danger-soft);
+  border-color: var(--danger-border);
+  color: var(--danger);
+}
+
+/* Phase 2: Multi-Platform Live Preview (X / Threads / Facebook) */
+.preview-platform-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-secondary);
+  border: 1px solid var(--border);
+}
+
+.threads-avatar {
+  background: linear-gradient(135deg, #18181b 0%, #3f3f46 100%) !important;
+  color: #ffffff !important;
+}
+
+.fb-avatar {
+  background: linear-gradient(135deg, #1877f2 0%, #0d65d9 100%) !important;
+  color: #ffffff !important;
+}
+
+.preview-truncate-note {
+  margin-top: 8px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.45;
+  background: rgba(245, 158, 11, 0.14);
+  color: #d97706;
+  border: 1px solid rgba(245, 158, 11, 0.3);
+}
+
+.x-card.dark .preview-truncate-note {
+  background: rgba(245, 158, 11, 0.18);
+  color: #fbbf24;
+  border-color: rgba(245, 158, 11, 0.35);
+}
+
+.threads-carousel-strip {
+  margin-top: 10px;
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  scroll-snap-type: x mandatory;
+}
+
+.threads-carousel-slide {
+  flex: 0 0 72%;
+  max-height: 280px;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid rgba(128, 128, 128, 0.25);
+  scroll-snap-align: start;
+}
+
+.threads-carousel-slide img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.fb-media-cell {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.fb-media-cell img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.fb-media-more {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(15, 23, 42, 0.62);
+  color: #ffffff;
+  font-size: 24px;
+  font-weight: 700;
+}
+
+/* Phase 3: Grouped Inspector Channel Switcher */
+.inspector-channel-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 4px;
+  border-radius: var(--radius-md);
+  background: var(--surface-secondary);
+  border: 1px solid var(--border);
+}
+
+.inspector-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
+}
+
+.inspector-tab-btn:hover {
+  color: var(--text);
+}
+
+.inspector-tab-btn.active {
+  background: var(--surface);
+  color: var(--accent);
+  border-color: var(--accent-border);
+  box-shadow: var(--shadow-xs);
+}
+
+/* Per-Platform AI Summarize Tabs */
+.ai-platform-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 10px;
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--surface-secondary);
+  border: 1px solid var(--border);
+}
+
+@media (max-width: 560px) {
+  .ai-platform-tabs {
+    grid-template-columns: 1fr;
+  }
+}
+
+.ai-platform-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.ai-platform-tab:hover:not(:disabled) {
+  color: var(--text);
+}
+
+.ai-platform-tab.active {
+  background: var(--surface);
+  color: var(--accent);
+  border-color: var(--accent-border);
+  box-shadow: var(--shadow-xs);
+}
+
+.ai-platform-tab:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.ai-platform-hint {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--surface-secondary);
+  color: var(--text-muted);
+}
+
+.ai-platform-tab.active .ai-platform-hint {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.ai-platform-ready-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--status-posted-dot);
+  flex-shrink: 0;
+}
