@@ -122,7 +122,7 @@ export function UrlAttachmentBox({
             style={{ width: 16, height: 16, accentColor: 'var(--accent)', cursor: 'pointer' }}
           />
           <Link2 size={15} />
-          <span>Thêm URL vào bài đăng</span>
+          <span>Thêm link riêng cho bài này</span>
         </label>
 
         <div style={{ fontSize: 12 }}>

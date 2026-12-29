@@ -1,6 +1,8 @@
 export const X_WEB_INTENT_BASE_URL = 'https://x.com/intent/tweet';
 export const X_MAX_CHAR_COUNT = 280;
-export const DEFAULT_CLAN_INVITE_PREFIX = 'Tham gia clan:';
+export const DEFAULT_CLAN_INVITE_URL = 'https://mzlk.me/jA9lQB1y';
+export const DEFAULT_CLAN_INVITE_PREFIX =
+  'Tham gia cộng đồng để khám phá thêm nhiều địa điểm ăn uống, vui chơi do người bản địa chia sẻ:';
 
 export function countPostCharacters(text: string): number {
   return Array.from(text).length;

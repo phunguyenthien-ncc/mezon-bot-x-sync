@@ -13,6 +13,11 @@ export interface FacebookConfig {
   pageAccessToken: string;
 }
 
+export interface MetaAppConfig {
+  appId: string;
+  appSecret: string;
+}
+
 export interface ThreadsConfig {
   userId: string;
   longLivedToken: string;
@@ -34,6 +39,7 @@ export interface AppConfig {
   };
   llm: LlmConfig | null;
   facebook?: FacebookConfig | null;
+  metaApp?: MetaAppConfig | null;
   threads?: ThreadsConfig | null;
   tokenEncryptionKey?: string | null;
 }
@@ -70,6 +76,10 @@ const envSchema = z.object({
   LLM_MODEL: z.string().optional(),
   FB_PAGE_ID: z.string().optional(),
   FB_PAGE_ACCESS_TOKEN: z.string().optional(),
+  META_APP_ID: z.string().optional(),
+  META_APP_SECRET: z.string().optional(),
+  FB_APP_ID: z.string().optional(),
+  FB_APP_SECRET: z.string().optional(),
   THREADS_USER_ID: z.string().optional(),
   THREADS_LONG_LIVED_TOKEN: z.string().optional(),
   TOKEN_ENCRYPTION_KEY: z
@@ -113,6 +123,7 @@ export function loadAppConfig(env: NodeJS.ProcessEnv): AppConfig {
     },
     llm: readLlmConfig(values),
     facebook: readFacebookConfig(values),
+    metaApp: readMetaAppConfig(values),
     threads: readThreadsConfig(values),
     tokenEncryptionKey: values.TOKEN_ENCRYPTION_KEY ?? null,
   };
@@ -151,6 +162,20 @@ function readFacebookConfig(values: EnvValues): FacebookConfig | null {
   }
   if (pageId || pageAccessToken) {
     throw new Error('FB_PAGE_ID and FB_PAGE_ACCESS_TOKEN must both be set or both left empty');
+  }
+  return null;
+}
+
+function readMetaAppConfig(values: EnvValues): MetaAppConfig | null {
+  const appId = values.META_APP_ID ?? values.FB_APP_ID;
+  const appSecret = values.META_APP_SECRET ?? values.FB_APP_SECRET;
+  if (appId && appSecret) {
+    return { appId, appSecret };
+  }
+  if (appId || appSecret) {
+    throw new Error(
+      'META_APP_ID (or FB_APP_ID) and META_APP_SECRET (or FB_APP_SECRET) must both be set or both left empty',
+    );
   }
   return null;
 }

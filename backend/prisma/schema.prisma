@@ -111,10 +111,12 @@ model FixedAlarm {
 }
 
 model AppSetting {
-  id               String   @id @default("default")
-  clanInviteUrl    String?  @map("clan_invite_url") @db.Text
-  clanInvitePrefix String   @default("Tham gia clan:") @map("clan_invite_prefix") @db.Text
-  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz()
+  id                  String   @id @default("default")
+  clanInviteUrl       String?  @map("clan_invite_url") @db.Text
+  clanInvitePrefix    String   @default("Tham gia clan:") @map("clan_invite_prefix") @db.Text
+  socialFooterEnabled Boolean  @default(true) @map("social_footer_enabled")
+  socialFooterText    String   @default("") @map("social_footer_text") @db.Text
+  updatedAt           DateTime @updatedAt @map("updated_at") @db.Timestamptz()
 
   @@map("app_settings")
 }
