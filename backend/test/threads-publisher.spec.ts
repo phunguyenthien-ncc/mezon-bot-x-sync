@@ -1,5 +1,6 @@
 import { SocialPlatform } from '@prisma/client';
 import {
+  appendClanInviteToContent,
   countUnicodeChars,
   formatThreadsText,
   THREADS_MAX_CAROUSEL_ITEMS,
@@ -49,6 +50,24 @@ describe('ThreadsPublisher (TH-01)', () => {
 
       expect(countUnicodeChars(result)).toBe(THREADS_MAX_CHAR_COUNT);
       expect(result.endsWith('…')).toBe(true);
+    });
+
+    it('appends clan invite link cleanly without duplicating when already present', () => {
+      expect(
+        appendClanInviteToContent('Bài đăng mới', 'https://mezon.ai/invite/abc', 'Tham gia clan:'),
+      ).toBe('Bài đăng mới\n\nTham gia clan: https://mezon.ai/invite/abc');
+
+      expect(
+        appendClanInviteToContent(
+          'Bài đăng mới\n\nhttps://mezon.ai/invite/abc',
+          'https://mezon.ai/invite/abc',
+          'Tham gia clan:',
+        ),
+      ).toBe('Bài đăng mới\n\nhttps://mezon.ai/invite/abc');
+
+      expect(appendClanInviteToContent('Bài đăng mới', null, 'Tham gia clan:')).toBe(
+        'Bài đăng mới',
+      );
     });
   });
 
@@ -271,11 +290,22 @@ describe('ThreadsPublisher (TH-01)', () => {
       expect((caught500 as ThreadsPublishError).message).toContain('[REDACTED]');
 
       const fetch400 = jest.fn(async () =>
-        mockJsonResponse({ error: { message: 'Invalid OAuth access token', code: 190 } }, 400),
+        mockJsonResponse(
+          {
+            error: {
+              message: 'An unknown error occurred',
+              error_user_msg: 'Image aspect ratio is not supported',
+              code: 190,
+              error_subcode: 2207026,
+            },
+          },
+          400,
+        ),
       ) as unknown as typeof fetch;
 
-      await expect(
-        publisher.publish(
+      let caught400: unknown;
+      try {
+        await publisher.publish(
           {
             postId: 'p-400',
             content: 'Hello',
@@ -286,11 +316,21 @@ describe('ThreadsPublisher (TH-01)', () => {
             externalAccountId: '12345',
           },
           { fetchImpl: fetch400, sleepImpl: noopSleep },
-        ),
-      ).rejects.toMatchObject({
-        name: 'ThreadsPublishError',
-        options: { retryable: false, statusCode: 400, code: 190 },
+        );
+      } catch (err) {
+        caught400 = err;
+      }
+
+      expect(caught400).toBeInstanceOf(ThreadsPublishError);
+      expect((caught400 as ThreadsPublishError).options).toMatchObject({
+        retryable: false,
+        statusCode: 400,
+        code: 190,
       });
+      expect((caught400 as ThreadsPublishError).message).toContain(
+        'Image aspect ratio is not supported',
+      );
+      expect((caught400 as ThreadsPublishError).message).toContain('subcode=2207026');
     });
   });
 });

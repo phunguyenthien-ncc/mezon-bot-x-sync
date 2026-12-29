@@ -72,7 +72,7 @@ export function AppSidebar({
     },
     {
       id: 'posted',
-      label: 'Đã đăng lên X',
+      label: 'Đã đăng',
       count: counts.posted,
       icon: <CheckCircle2 size={16} />,
       active: isDashboard && currentStatus === 'posted' && !currentDuplicate,

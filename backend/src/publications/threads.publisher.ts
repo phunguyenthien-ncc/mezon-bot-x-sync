@@ -40,6 +40,9 @@ interface ThreadsGraphErrorBody {
     type?: string;
     code?: number;
     error_subcode?: number;
+    error_user_title?: string;
+    error_user_msg?: string;
+    is_transient?: boolean;
   };
 }
 
@@ -120,6 +123,25 @@ export function formatThreadsText(
 
   const truncatedBase = truncateUnicodeText(baseText, availableForText);
   return `${truncatedBase}${separator}${url}`;
+}
+
+/**
+ * Appends global Clan Invite link (from app_settings) to post content if configured
+ * and not already present in the text.
+ */
+export function appendClanInviteToContent(
+  content: string,
+  clanInviteUrl?: string | null,
+  clanInvitePrefix?: string | null,
+): string {
+  const base = (content ?? '').trim();
+  const url = (clanInviteUrl ?? '').trim();
+  if (!url || base.includes(url)) {
+    return base;
+  }
+  const prefix = (clanInvitePrefix ?? '').trim();
+  const line = prefix ? `${prefix} ${url}` : url;
+  return base ? `${base}\n\n${line}` : line;
 }
 
 export function redactAccessToken(message: string, token: string): string {
@@ -456,13 +478,27 @@ export class ThreadsPublisher implements PublisherAdapter {
     const payload = (await response.json().catch(() => ({}))) as T;
 
     if (!response.ok || payload.error) {
-      const errCode = payload.error?.code;
-      const errMessage = redactAccessToken(
-        payload.error?.message || `HTTP ${response.status}`,
-        accessToken,
-      );
+      const err = payload.error;
+      const errCode = err?.code;
+      const errSubcode = err?.error_subcode;
+      const parts = [
+        err?.error_user_title,
+        err?.error_user_msg,
+        err?.message || (!err?.error_user_msg ? `HTTP ${response.status}` : undefined),
+      ].filter((p): p is string => Boolean(p && p.trim()));
+
+      const codeMeta =
+        errCode !== undefined || errSubcode !== undefined
+          ? ` [code=${errCode ?? '-'}${errSubcode !== undefined ? `, subcode=${errSubcode}` : ''}]`
+          : '';
+
+      const errMessage = redactAccessToken(`${parts.join(' — ')}${codeMeta}`, accessToken);
       const retryable =
-        response.status >= 500 || response.status === 429 || errCode === 1 || errCode === 2;
+        Boolean(err?.is_transient) ||
+        response.status >= 500 ||
+        response.status === 429 ||
+        errCode === 1 ||
+        errCode === 2;
 
       throw new ThreadsPublishError(`Threads API lỗi (${response.status}): ${errMessage}`, {
         statusCode: response.status,

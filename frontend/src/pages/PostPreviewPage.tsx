@@ -26,7 +26,7 @@ import type {
   UpsertAlarmPayload,
 } from '../types/post';
 import { formatDateTime } from '../utils/format';
-import { DEFAULT_CLAN_INVITE_PREFIX } from '../utils/xWebIntent';
+import { DEFAULT_CLAN_INVITE_PREFIX, DEFAULT_CLAN_INVITE_URL } from '../utils/xWebIntent';
 
 type LeftWorkspaceTab = 'editor' | 'preview';
 
@@ -43,7 +43,7 @@ function PostPreviewContent({ id }: { id?: string }) {
   const [includeUrl, setIncludeUrl] = useState(false);
   const [customUrl, setCustomUrl] = useState('');
   const [includeClanInvite, setIncludeClanInvite] = useState(true);
-  const [clanInviteUrl, setClanInviteUrl] = useState('');
+  const [clanInviteUrl, setClanInviteUrl] = useState(DEFAULT_CLAN_INVITE_URL);
   const [clanInvitePrefix, setClanInvitePrefix] = useState(DEFAULT_CLAN_INVITE_PREFIX);
   const [socialFooterEnabled, setSocialFooterEnabled] = useState(true);
   const [socialFooterText, setSocialFooterText] = useState('');
@@ -51,6 +51,7 @@ function PostPreviewContent({ id }: { id?: string }) {
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [leftTab, setLeftTab] = useState<LeftWorkspaceTab>('editor');
+  const [rightTab, setRightTab] = useState<'auto' | 'x'>('auto');
   const [hasOpenedX, setHasOpenedX] = useState(false);
   const [pendingStatusAction, setPendingStatusAction] = useState<'posted' | 'ignored' | null>(
     null,
@@ -298,7 +299,7 @@ function PostPreviewContent({ id }: { id?: string }) {
               onClick={() => setLeftTab('preview')}
             >
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                <Eye size={13} /> Xem trước trên X
+                <Eye size={13} /> Xem trước
               </span>
             </button>
           </div>
@@ -374,70 +375,95 @@ function PostPreviewContent({ id }: { id?: string }) {
         </div>
 
         <div className="stack sticky-col">
-          <XWebIntentCard
-            text={finalContent}
-            includeUrl={includeUrl}
-            customUrl={customUrl}
-            includeClanInvite={includeClanInvite}
-            clanInviteUrl={clanInviteUrl}
-            clanInvitePrefix={clanInvitePrefix}
-            attachmentCount={attachments.length}
-            attachments={attachments}
-            mezonChannelId={post.mezonChannelId}
-            isDuplicate={post.isDuplicate}
-            onOpened={(_url, meta) => {
-              setHasOpenedX(true);
-              if (meta?.autoAttachedCount && meta.autoAttachedCount > 0) {
-                const failedNote =
-                  meta.failedCount && meta.failedCount > 0
-                    ? ` (${meta.failedCount} ảnh không tải được từ CDN)`
-                    : '';
-                showToast(
-                  `Đã mở X và tự đính kèm ${meta.autoAttachedCount} ảnh${failedNote}. Sau khi bấm Post trên X, hãy nhấn "Đánh dấu đã đăng".`,
-                  meta.failedCount && meta.failedCount > 0 ? 'info' : 'success',
-                );
-              } else if (meta?.failedCount && meta.failedCount > 0) {
-                showToast(
-                  `Đã mở X nhưng ${meta.failedCount} ảnh không tải được qua Extension — hãy Copy ảnh hoặc chuột phải dán vào X.`,
-                  'error',
-                );
-              } else {
-                showToast(
-                  'Đã mở khung soạn thảo X. Sau khi bấm Post trên X, hãy nhấn "Đánh dấu đã đăng".',
-                  'info',
-                );
+          <div className="inspector-channel-tabs" role="tablist" aria-label="Kênh xuất bản">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={rightTab === 'auto'}
+              className={`inspector-tab-btn${rightTab === 'auto' ? ' active' : ''}`}
+              onClick={() => setRightTab('auto')}
+            >
+              FB &amp; Threads (Tự động)
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={rightTab === 'x'}
+              className={`inspector-tab-btn${rightTab === 'x' ? ' active' : ''}`}
+              onClick={() => setRightTab('x')}
+            >
+              X (Web Intent &amp; Lịch nhắc)
+            </button>
+          </div>
+
+          {rightTab === 'auto' ? (
+            <MultiPlatformPublishCard
+              postId={post.id}
+              content={finalContent}
+              socialFooterText={combinedSocialFooter}
+              customUrl={includeUrl ? customUrl : ''}
+              attachments={attachments}
+              publications={post.publications ?? []}
+              onPublicationsChange={(nextPubs) =>
+                setPost((current) => (current ? { ...current, publications: nextPubs } : current))
               }
-            }}
-          />
+              onNotify={(message, variant) => showToast(message, variant ?? 'info')}
+            />
+          ) : (
+            <>
+              <XWebIntentCard
+                text={finalContent}
+                includeUrl={includeUrl}
+                customUrl={customUrl}
+                includeClanInvite={includeClanInvite}
+                clanInviteUrl={clanInviteUrl}
+                clanInvitePrefix={clanInvitePrefix}
+                attachmentCount={attachments.length}
+                attachments={attachments}
+                mezonChannelId={post.mezonChannelId}
+                isDuplicate={post.isDuplicate}
+                onOpened={(_url, meta) => {
+                  setHasOpenedX(true);
+                  if (meta?.autoAttachedCount && meta.autoAttachedCount > 0) {
+                    const failedNote =
+                      meta.failedCount && meta.failedCount > 0
+                        ? ` (${meta.failedCount} ảnh không tải được từ CDN)`
+                        : '';
+                    showToast(
+                      `Đã mở X và tự đính kèm ${meta.autoAttachedCount} ảnh${failedNote}. Sau khi bấm Post trên X, hãy nhấn "Đánh dấu đã đăng".`,
+                      meta.failedCount && meta.failedCount > 0 ? 'info' : 'success',
+                    );
+                  } else if (meta?.failedCount && meta.failedCount > 0) {
+                    showToast(
+                      `Đã mở X nhưng ${meta.failedCount} ảnh không tải được qua Extension — hãy Copy ảnh hoặc chuột phải dán vào X.`,
+                      'error',
+                    );
+                  } else {
+                    showToast(
+                      'Đã mở khung soạn thảo X. Sau khi bấm Post trên X, hãy nhấn "Đánh dấu đã đăng".',
+                      'info',
+                    );
+                  }
+                }}
+              />
 
-          <PostStatusActions
-            status={post.status}
-            postedAt={post.postedAt}
-            highlighted={showPostPublishCue}
-            submitting={updatingStatus}
-            onRequestStatus={setPendingStatusAction}
-          />
+              <PostStatusActions
+                status={post.status}
+                postedAt={post.postedAt}
+                highlighted={showPostPublishCue}
+                submitting={updatingStatus}
+                onRequestStatus={setPendingStatusAction}
+              />
 
-          <AlarmPanel
-            alarm={post.alarm ?? null}
-            authorMezonId={post.authorMezonId}
-            authorName={post.authorName}
-            onSave={saveAlarm}
-            disabled={isPosted || isIgnored}
-          />
-
-          <MultiPlatformPublishCard
-            postId={post.id}
-            content={finalContent}
-            socialFooterText={combinedSocialFooter}
-            customUrl={includeUrl ? customUrl : ''}
-            attachments={attachments}
-            publications={post.publications ?? []}
-            onPublicationsChange={(nextPubs) =>
-              setPost((current) => (current ? { ...current, publications: nextPubs } : current))
-            }
-            onNotify={(message, variant) => showToast(message, variant ?? 'info')}
-          />
+              <AlarmPanel
+                alarm={post.alarm ?? null}
+                authorMezonId={post.authorMezonId}
+                authorName={post.authorName}
+                onSave={saveAlarm}
+                disabled={isPosted || isIgnored}
+              />
+            </>
+          )}
         </div>
       </div>
 

@@ -623,6 +623,64 @@ export class PublicationsService {
     }
   }
 
+  async inspectToken(input: {
+    platform: SocialPlatform;
+    access_token: string;
+  }): Promise<{ externalId: string; accountName: string }> {
+    const token = input.access_token.trim();
+    if (!token) {
+      throw new BadRequestException('access_token không được để trống');
+    }
+
+    if (input.platform === SocialPlatform.threads) {
+      const url = `https://graph.threads.net/v1.0/me?fields=id,username&access_token=${encodeURIComponent(token)}`;
+      const res = await fetch(url, { signal: AbortSignal.timeout(15_000) }).catch((err) => {
+        throw new BadRequestException(
+          `Không kết nối được Threads API: ${redactAccessToken(err instanceof Error ? err.message : String(err), token)}`,
+        );
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        id?: string;
+        username?: string;
+        error?: { message?: string };
+      };
+      if (!res.ok || data.error || !data.id) {
+        throw new BadRequestException(
+          `Token Threads không hợp lệ: ${redactAccessToken(data.error?.message || `HTTP ${res.status}`, token)}`,
+        );
+      }
+      return {
+        externalId: data.id,
+        accountName: data.username ? `@${data.username}` : data.id,
+      };
+    }
+
+    if (input.platform === SocialPlatform.facebook) {
+      const url = `https://graph.facebook.com/v21.0/me?fields=id,name&access_token=${encodeURIComponent(token)}`;
+      const res = await fetch(url, { signal: AbortSignal.timeout(15_000) }).catch((err) => {
+        throw new BadRequestException(
+          `Không kết nối được Facebook Graph API: ${redactAccessToken(err instanceof Error ? err.message : String(err), token)}`,
+        );
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        id?: string;
+        name?: string;
+        error?: { message?: string };
+      };
+      if (!res.ok || data.error || !data.id) {
+        throw new BadRequestException(
+          `Token Facebook không hợp lệ: ${redactAccessToken(data.error?.message || `HTTP ${res.status}`, token)}`,
+        );
+      }
+      return {
+        externalId: data.id,
+        accountName: data.name || data.id,
+      };
+    }
+
+    throw new BadRequestException(`Nền tảng ${input.platform} chưa hỗ trợ tự lấy thông tin từ token.`);
+  }
+
   private async resolvePublishCredentials(
     platform: SocialPlatform,
     linkedAccount: SocialAccount | null,

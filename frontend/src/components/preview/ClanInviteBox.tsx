@@ -266,7 +266,7 @@ export function ClanInviteBox({
           <span>Tự động chèn cuối bài Facebook &amp; Threads</span>
         </label>
 
-        <div style={{ fontSize: 12 }}>
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 12 }}>
           {saveState === 'saving' && (
             <span className="text-muted" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
               <Loader2 size={12} className="spin" /> Đang lưu...
