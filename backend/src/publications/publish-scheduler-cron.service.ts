@@ -13,6 +13,7 @@ import { APP_CONFIG, type AppConfig } from '../config/app-config';
 import { MezonBotService } from '../mezon/mezon-bot.service';
 import type { PostAttachment } from '../posts/posts.types';
 import { PrismaService } from '../prisma/prisma.service';
+import { composeSocialContentWithFooter } from '../settings/settings.service';
 import { PUBLISHER_ADAPTERS, type PublisherAdapter } from './publisher.interface';
 import { redactAccessToken, ThreadsPublishError } from './threads.publisher';
 
@@ -189,9 +190,12 @@ export class PublishSchedulerCronService {
         ? (item.post.attachments as unknown as PostAttachment[])
         : [];
 
+      const baseContent = item.post.finalContent || item.post.rawContent;
+      const content = await composeSocialContentWithFooter(this.prisma, baseContent);
+
       const result = await adapter.publish({
         postId: item.postId,
-        content: item.post.finalContent || item.post.rawContent,
+        content,
         includeUrl: item.post.includeUrl,
         customUrl: item.post.customUrl,
         attachments,

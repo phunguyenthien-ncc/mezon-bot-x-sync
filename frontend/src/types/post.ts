@@ -98,12 +98,16 @@ export interface UpdatePostPayload {
 export interface ClanInviteSettings {
   clanInviteUrl: string | null;
   clanInvitePrefix: string;
+  socialFooterEnabled: boolean;
+  socialFooterText: string;
   updatedAt: string | null;
 }
 
 export interface UpdateClanInviteSettingsPayload {
   clan_invite_url?: string | null;
   clan_invite_prefix?: string;
+  social_footer_enabled?: boolean;
+  social_footer_text?: string;
 }
 
 export interface UpsertAlarmPayload {
@@ -132,8 +136,11 @@ export interface BulkDeleteQueueResponse {
   deletedCount: number;
 }
 
+export type SummarizePlatform = 'x' | 'threads' | 'facebook';
+
 export interface SummarizePostPayload {
   content?: string;
+  platform?: SummarizePlatform;
   previous_summary?: string;
   feedback?: string;
 }
@@ -141,6 +148,7 @@ export interface SummarizePostPayload {
 export interface SummarizePostResponse {
   summary: string;
   model: string;
+  platform?: SummarizePlatform;
 }
 
 export interface MezonContact {

@@ -8,8 +8,11 @@ import {
 } from '@nestjs/common';
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
 
+export type SummarizePlatform = 'x' | 'threads' | 'facebook';
+
 export interface SummarizePostInput {
   sourceText: string;
+  platform?: SummarizePlatform;
   previousSummary?: string;
   feedback?: string;
 }
@@ -17,7 +20,48 @@ export interface SummarizePostInput {
 export interface SummarizePostResult {
   summary: string;
   model: string;
+  platform: SummarizePlatform;
 }
+
+interface PlatformPromptProfile {
+  label: string;
+  role: string;
+  guidelines: string[];
+  defaultInstruction: string;
+}
+
+const PLATFORM_PROMPTS: Record<SummarizePlatform, PlatformPromptProfile> = {
+  x: {
+    label: 'X (Twitter)',
+    role: 'Bạn là chuyên gia biên tập nội dung đăng lên mạng xã hội X (Twitter).',
+    guidelines: [
+      '- Độ dài tối ưu dưới 260 ký tự và tuyệt đối không vượt 280 ký tự (trừ khi người dùng yêu cầu cụ thể khác trong feedback).',
+      '- Câu mở đầu sắc gọn, đi thẳng vào điểm nổi bật, dễ quét nhanh trên timeline.',
+    ],
+    defaultInstruction:
+      'Hãy tóm tắt nội dung sau thành một bài đăng X (Twitter) súc tích, cuốn hút (≤ 280 ký tự):',
+  },
+  threads: {
+    label: 'Threads',
+    role: 'Bạn là chuyên gia biên tập nội dung đăng lên mạng xã hội Threads.',
+    guidelines: [
+      '- Độ dài tối ưu khoảng 260–460 ký tự và tuyệt đối không vượt 500 ký tự (trừ khi người dùng yêu cầu cụ thể khác trong feedback).',
+      '- Giọng văn tự nhiên, gần gũi như đang chia sẻ chuyện thật với cộng đồng; có thể kết bằng 1 câu hỏi mở nhẹ để gợi bình luận.',
+    ],
+    defaultInstruction:
+      'Hãy viết lại nội dung sau thành một bài đăng Threads tự nhiên, gần gũi và dễ gợi thảo luận (≤ 500 ký tự):',
+  },
+  facebook: {
+    label: 'Facebook Page',
+    role: 'Bạn là chuyên gia biên tập nội dung cho Facebook Page cộng đồng/doanh nghiệp.',
+    guidelines: [
+      '- Độ dài linh hoạt khoảng 350–900 ký tự, không cần ép ngắn dưới 280 ký tự; giữ đầy đủ các ý chính và chi tiết giá trị.',
+      '- Có dòng mở đầu (hook) thu hút, chia đoạn ngắn hoặc gạch đầu dòng dễ đọc, kết bằng lời kêu gọi tương tác (CTA) tự nhiên.',
+    ],
+    defaultInstruction:
+      'Hãy biên tập nội dung sau thành một bài đăng Facebook Page mạch lạc, đầy đủ thông tin và thu hút tương tác:',
+  },
+};
 
 interface OpenAiChatCompletionResponse {
   choices?: Array<{
@@ -51,14 +95,16 @@ export class LlmService {
       throw new BadRequestException('Nội dung bài viết trống, không thể tóm tắt.');
     }
 
+    const platform: SummarizePlatform = input.platform ?? 'x';
+    const profile = PLATFORM_PROMPTS[platform];
     const previousSummary = input.previousSummary?.trim();
     const feedback = input.feedback?.trim();
 
     const systemPrompt = [
-      'Bạn là chuyên gia biên tập nội dung đăng lên mạng xã hội X (Twitter).',
-      'Nhiệm vụ: tóm tắt bài viết từ Mezon thành một bài đăng X súc tích, hấp dẫn, giữ đúng ý chính và thông tin quan trọng.',
+      profile.role,
+      `Nhiệm vụ: biên tập bài viết từ Mezon thành một bài đăng ${profile.label} hấp dẫn, giữ đúng ý chính và thông tin quan trọng.`,
       'Yêu cầu bắt buộc:',
-      '- Độ dài tối ưu dưới 280 ký tự (trừ khi người dùng yêu cầu cụ thể khác trong feedback).',
+      ...profile.guidelines,
       '- Giữ nguyên ngôn ngữ của bài gốc (trừ khi người dùng yêu cầu dịch trong feedback).',
       '- Chỉ trả về DUY NHẤT nội dung bài đăng hoàn chỉnh, không thêm lời chào, không thêm tiền tố như "Bản tóm tắt:" hay dấu ngoặc kép bao ngoài.',
     ].join('\n');
@@ -68,14 +114,14 @@ export class LlmService {
           'Nội dung bài gốc từ Mezon:',
           `"""\n${sourceText}\n"""`,
           ...(previousSummary
-            ? ['\nBản tóm tắt trước đó:', `"""\n${previousSummary}\n"""`]
+            ? [`\nBản nháp ${profile.label} trước đó:`, `"""\n${previousSummary}\n"""`]
             : []),
           '\nYêu cầu chỉnh sửa (feedback) từ người dùng:',
           `"""\n${feedback}\n"""`,
-          '\nHãy viết lại bản tóm tắt mới đáp ứng chính xác yêu cầu feedback trên.',
+          `\nHãy viết lại bài đăng ${profile.label} mới đáp ứng chính xác yêu cầu feedback trên.`,
         ].join('\n')
       : [
-          'Hãy tóm tắt nội dung sau thành một bài đăng X súc tích (≤ 280 ký tự):',
+          profile.defaultInstruction,
           `"""\n${sourceText}\n"""`,
         ].join('\n');
 
@@ -117,6 +163,7 @@ export class LlmService {
       return {
         summary: rawSummary,
         model: llm.model,
+        platform,
       };
     } catch (error) {
       if (

@@ -1,8 +1,10 @@
 import { BadRequestException } from '@nestjs/common';
 import { SettingsController } from '../src/settings/settings.controller';
 import {
+  appendSocialFooter,
   DEFAULT_CLAN_INVITE_PREFIX,
   DEFAULT_SETTING_ID,
+  DEFAULT_SOCIAL_FOOTER_TEXT,
   SettingsService,
 } from '../src/settings/settings.service';
 import type { PrismaService } from '../src/prisma/prisma.service';
@@ -21,6 +23,8 @@ describe('SettingsService & SettingsController (Clan Invite)', () => {
     expect(result).toEqual({
       clanInviteUrl: null,
       clanInvitePrefix: DEFAULT_CLAN_INVITE_PREFIX,
+      socialFooterEnabled: true,
+      socialFooterText: DEFAULT_SOCIAL_FOOTER_TEXT,
       updatedAt: null,
     });
   });
@@ -31,6 +35,8 @@ describe('SettingsService & SettingsController (Clan Invite)', () => {
       id: DEFAULT_SETTING_ID,
       clanInviteUrl: 'https://mezon.ai/invite/clan-abc',
       clanInvitePrefix: 'Join our clan:',
+      socialFooterEnabled: true,
+      socialFooterText: DEFAULT_SOCIAL_FOOTER_TEXT,
       updatedAt: now,
     });
     const prisma = {
@@ -49,6 +55,8 @@ describe('SettingsService & SettingsController (Clan Invite)', () => {
         id: DEFAULT_SETTING_ID,
         clanInviteUrl: 'https://mezon.ai/invite/clan-abc',
         clanInvitePrefix: 'Join our clan:',
+        socialFooterEnabled: true,
+        socialFooterText: DEFAULT_SOCIAL_FOOTER_TEXT,
       },
       update: {
         clanInviteUrl: 'https://mezon.ai/invite/clan-abc',
@@ -58,6 +66,8 @@ describe('SettingsService & SettingsController (Clan Invite)', () => {
     expect(result).toEqual({
       clanInviteUrl: 'https://mezon.ai/invite/clan-abc',
       clanInvitePrefix: 'Join our clan:',
+      socialFooterEnabled: true,
+      socialFooterText: DEFAULT_SOCIAL_FOOTER_TEXT,
       updatedAt: now.toISOString(),
     });
   });
@@ -90,5 +100,16 @@ describe('SettingsService & SettingsController (Clan Invite)', () => {
     await expect(
       controller.updateClanInvite({ clan_invite_prefix: 'a'.repeat(121) }),
     ).rejects.toThrow(BadRequestException);
+  });
+
+  it('appends custom Facebook/Threads footer and joins invite link when enabled without duplicating', () => {
+    const footerText = 'Tham gia cộng đồng:';
+    const inviteLink = 'https://example.com/invite';
+    const withFooter = appendSocialFooter('Bài review quán ngon!', true, footerText, inviteLink);
+    expect(withFooter).toBe(`Bài review quán ngon!\n\n${footerText}\n${inviteLink}`);
+    expect(appendSocialFooter(withFooter, true, footerText, inviteLink)).toBe(withFooter);
+    expect(appendSocialFooter('Bài review quán ngon!', false, footerText, inviteLink)).toBe(
+      'Bài review quán ngon!',
+    );
   });
 });

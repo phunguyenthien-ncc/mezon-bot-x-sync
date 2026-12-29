@@ -12,6 +12,7 @@ import { decryptToken, encryptToken } from '../common/token-crypto';
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
 import type { PostAttachment } from '../posts/posts.types';
 import { PrismaService } from '../prisma/prisma.service';
+import { composeSocialContentWithFooter } from '../settings/settings.service';
 import { redactAccessToken } from './facebook.publisher';
 import { PUBLISHER_ADAPTERS, type PublisherAdapter } from './publisher.interface';
 import { ThreadsPublisher } from './threads.publisher';
@@ -476,7 +477,8 @@ export class PublicationsService {
       const attachments = Array.isArray(existing.post.attachments)
         ? (existing.post.attachments as unknown as PostAttachment[])
         : [];
-      const content = existing.post.finalContent || existing.post.rawContent || '';
+      const baseContent = existing.post.finalContent || existing.post.rawContent || '';
+      const content = await composeSocialContentWithFooter(this.prisma, baseContent);
 
       const result = await adapter.publish({
         postId: existing.post.id,
@@ -584,9 +586,11 @@ export class PublicationsService {
       : [];
 
     try {
+      const baseContent = post.finalContent || post.rawContent;
+      const content = await composeSocialContentWithFooter(this.prisma, baseContent);
       const result = await publisher.publish({
         postId: post.id,
-        content: post.finalContent || post.rawContent,
+        content,
         includeUrl: post.includeUrl,
         customUrl: post.customUrl,
         attachments,
