@@ -43,7 +43,12 @@ export function appendSocialFooter(
 export async function composeSocialContentWithFooter(
   prisma: PrismaService,
   rawContent: string,
+  includeClanInvite = true,
 ): Promise<string> {
+  if (!includeClanInvite) {
+    return rawContent;
+  }
+
   const findUnique = (prisma as unknown as { appSetting?: { findUnique?: unknown } }).appSetting
     ?.findUnique;
   if (typeof findUnique !== 'function') {
@@ -54,9 +59,17 @@ export async function composeSocialContentWithFooter(
     const setting = await prisma.appSetting.findUnique({
       where: { id: DEFAULT_SETTING_ID },
     });
-    const enabled = setting ? setting.socialFooterEnabled : true;
-    const footerText = setting ? setting.socialFooterText : DEFAULT_SOCIAL_FOOTER_TEXT;
-    return appendSocialFooter(rawContent, enabled, footerText, setting?.clanInviteUrl);
+    const link = (setting?.clanInviteUrl ?? '').trim();
+    if (!link) {
+      return rawContent;
+    }
+    const prefix = (setting?.clanInvitePrefix ?? DEFAULT_CLAN_INVITE_PREFIX).trim();
+    const footerLine = prefix ? `${prefix} ${link}` : link;
+    const base = (rawContent || '').trim();
+    if (base.includes(link)) {
+      return base;
+    }
+    return base ? `${base}\n\n${footerLine}` : footerLine;
   } catch {
     return rawContent;
   }

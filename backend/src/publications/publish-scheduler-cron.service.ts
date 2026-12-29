@@ -194,7 +194,11 @@ export class PublishSchedulerCronService {
         : [];
 
       const baseContent = item.post.finalContent || item.post.rawContent;
-      const content = await composeSocialContentWithFooter(this.prisma, baseContent);
+      const content = await composeSocialContentWithFooter(
+        this.prisma,
+        baseContent,
+        item.post.includeClanInvite,
+      );
 
       const result = await adapter.publish({
         postId: item.postId,
