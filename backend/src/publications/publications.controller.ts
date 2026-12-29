@@ -70,6 +70,11 @@ const publishThreadsNowSchema = z.object({
   social_account_id: z.string().uuid().optional(),
 });
 
+const inspectTokenSchema = z.object({
+  platform: z.enum([SocialPlatform.facebook, SocialPlatform.threads]),
+  access_token: z.string().trim().min(1, 'access_token không được để trống'),
+});
+
 @Controller('api')
 export class PublicationsController {
   constructor(
@@ -96,6 +101,16 @@ export class PublicationsController {
       throw new BadRequestException(parsed.error.flatten());
     }
     return this.publicationsService.upsertAccount(parsed.data);
+  }
+
+  @Post('social-accounts/inspect-token')
+  @HttpCode(200)
+  async inspectToken(@Body() rawBody: unknown) {
+    const parsed = inspectTokenSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      throw new BadRequestException(parsed.error.flatten());
+    }
+    return this.publicationsService.inspectToken(parsed.data);
   }
 
   @Patch('social-accounts/:id')

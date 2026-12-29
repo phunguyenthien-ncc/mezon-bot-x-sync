@@ -1,4 +1,4 @@
-import { PostStatus } from '@prisma/client';
+import { PostStatus, PublicationStatus } from '@prisma/client';
 import { PostsService } from '../src/posts/posts.service';
 import type { PrismaService } from '../src/prisma/prisma.service';
 
@@ -15,6 +15,7 @@ describe('PostsService.listPosts sorting & statusCounts', () => {
         { status: PostStatus.scheduled, _count: { _all: 1 } },
         { status: PostStatus.posted, _count: { _all: 4 } },
       ],
+      4,
     ]);
 
     const prisma = {
@@ -91,6 +92,29 @@ describe('PostsService.listPosts sorting & statusCounts', () => {
     expect(findMany).toHaveBeenLastCalledWith(
       expect.objectContaining({
         orderBy: [{ authorName: 'desc' }, { createdAt: 'desc' }],
+      }),
+    );
+  });
+
+  it('includes posts published on Facebook/Threads when filtering status=posted', async () => {
+    const { prisma, findMany } = createMockPrisma();
+    const service = new PostsService(prisma);
+
+    await service.listPosts({ page: 1, limit: 20, status: PostStatus.posted });
+
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          AND: [
+            {},
+            {
+              OR: [
+                { status: PostStatus.posted },
+                { publications: { some: { status: PublicationStatus.published } } },
+              ],
+            },
+          ],
+        },
       }),
     );
   });

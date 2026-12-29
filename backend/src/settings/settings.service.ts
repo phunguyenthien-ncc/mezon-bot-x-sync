@@ -2,7 +2,9 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 
 export const DEFAULT_SETTING_ID = 'default';
-export const DEFAULT_CLAN_INVITE_PREFIX = 'Tham gia clan:';
+export const DEFAULT_CLAN_INVITE_URL = 'https://mzlk.me/jA9lQB1y';
+export const DEFAULT_CLAN_INVITE_PREFIX =
+  'Tham gia cộng đồng để khám phá thêm nhiều địa điểm ăn uống, vui chơi do người bản địa chia sẻ:';
 
 export interface ClanInviteSettingsDto {
   clanInviteUrl: string | null;
@@ -26,7 +28,7 @@ export class SettingsService {
 
     if (!setting) {
       return {
-        clanInviteUrl: null,
+        clanInviteUrl: DEFAULT_CLAN_INVITE_URL,
         clanInvitePrefix: DEFAULT_CLAN_INVITE_PREFIX,
         updatedAt: null,
       };
@@ -54,7 +56,8 @@ export class SettingsService {
       where: { id: DEFAULT_SETTING_ID },
       create: {
         id: DEFAULT_SETTING_ID,
-        clanInviteUrl: input.clan_invite_url ?? null,
+        clanInviteUrl:
+          input.clan_invite_url === undefined ? DEFAULT_CLAN_INVITE_URL : input.clan_invite_url,
         clanInvitePrefix: input.clan_invite_prefix ?? DEFAULT_CLAN_INVITE_PREFIX,
       },
       update: updateData,

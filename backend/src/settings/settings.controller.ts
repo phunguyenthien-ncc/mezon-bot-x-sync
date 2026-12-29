@@ -21,7 +21,7 @@ const updateClanInviteSettingsSchema = z
       .optional(),
     clan_invite_prefix: z
       .string()
-      .max(120, 'Chữ dẫn tối đa 120 ký tự')
+      .max(200, 'Chữ dẫn tối đa 200 ký tự')
       .transform((value) => value.trim())
       .optional(),
   })
