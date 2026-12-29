@@ -26,7 +26,7 @@ import type {
   UpsertAlarmPayload,
 } from '../types/post';
 import { formatDateTime } from '../utils/format';
-import { DEFAULT_CLAN_INVITE_PREFIX, DEFAULT_CLAN_INVITE_URL } from '../utils/xWebIntent';
+import { DEFAULT_CLAN_INVITE_PREFIX, formatClanInviteLine } from '../utils/xWebIntent';
 
 type LeftWorkspaceTab = 'editor' | 'preview';
 
@@ -43,10 +43,8 @@ function PostPreviewContent({ id }: { id?: string }) {
   const [includeUrl, setIncludeUrl] = useState(false);
   const [customUrl, setCustomUrl] = useState('');
   const [includeClanInvite, setIncludeClanInvite] = useState(true);
-  const [clanInviteUrl, setClanInviteUrl] = useState(DEFAULT_CLAN_INVITE_URL);
+  const [clanInviteUrl, setClanInviteUrl] = useState('');
   const [clanInvitePrefix, setClanInvitePrefix] = useState(DEFAULT_CLAN_INVITE_PREFIX);
-  const [socialFooterEnabled, setSocialFooterEnabled] = useState(true);
-  const [socialFooterText, setSocialFooterText] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
@@ -92,8 +90,6 @@ function PostPreviewContent({ id }: { id?: string }) {
           if (clanSettings) {
             setClanInviteUrl(clanSettings.clanInviteUrl ?? '');
             setClanInvitePrefix(clanSettings.clanInvitePrefix);
-            setSocialFooterEnabled(clanSettings.socialFooterEnabled ?? true);
-            setSocialFooterText(clanSettings.socialFooterText ?? '');
           }
         }
       })
@@ -231,12 +227,9 @@ function PostPreviewContent({ id }: { id?: string }) {
     }
   };
 
-  const combinedSocialFooter =
-    socialFooterEnabled && socialFooterText.trim()
-      ? clanInviteUrl.trim() && !socialFooterText.includes(clanInviteUrl.trim())
-        ? `${socialFooterText.trim()}\n${clanInviteUrl.trim()}`
-        : socialFooterText.trim()
-      : '';
+  const unifiedFooterLine = includeClanInvite
+    ? formatClanInviteLine(clanInviteUrl, clanInvitePrefix)
+    : '';
 
   return (
     <div style={{ width: '100%' }}>
@@ -335,20 +328,14 @@ function PostPreviewContent({ id }: { id?: string }) {
                 includeClanInvite={includeClanInvite}
                 clanInviteUrl={clanInviteUrl}
                 clanInvitePrefix={clanInvitePrefix}
-                socialFooterEnabled={socialFooterEnabled}
-                socialFooterText={socialFooterText}
                 onChange={({
                   includeClanInvite: nextInclude,
                   clanInviteUrl: nextUrl,
                   clanInvitePrefix: nextPrefix,
-                  socialFooterEnabled: nextSocialEnabled,
-                  socialFooterText: nextSocialText,
                 }) => {
                   setIncludeClanInvite(nextInclude);
                   setClanInviteUrl(nextUrl);
                   setClanInvitePrefix(nextPrefix);
-                  setSocialFooterEnabled(nextSocialEnabled);
-                  setSocialFooterText(nextSocialText);
                 }}
                 onSaveToggle={saveClanInviteToggle}
                 onSaveSettings={saveClanInviteSettings}
@@ -368,7 +355,6 @@ function PostPreviewContent({ id }: { id?: string }) {
               includeClanInvite={includeClanInvite}
               clanInviteUrl={clanInviteUrl}
               clanInvitePrefix={clanInvitePrefix}
-              socialFooterText={combinedSocialFooter}
               attachments={attachments}
             />
           )}
@@ -400,7 +386,7 @@ function PostPreviewContent({ id }: { id?: string }) {
             <MultiPlatformPublishCard
               postId={post.id}
               content={finalContent}
-              socialFooterText={combinedSocialFooter}
+              socialFooterText={unifiedFooterLine}
               customUrl={includeUrl ? customUrl : ''}
               attachments={attachments}
               publications={post.publications ?? []}

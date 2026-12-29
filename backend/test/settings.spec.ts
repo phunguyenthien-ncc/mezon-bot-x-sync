@@ -98,7 +98,7 @@ describe('SettingsService & SettingsController (Clan Invite)', () => {
       controller.updateClanInvite({ clan_invite_url: 'javascript:alert(1)' }),
     ).rejects.toThrow(BadRequestException);
     await expect(
-      controller.updateClanInvite({ clan_invite_prefix: 'a'.repeat(201) }),
+      controller.updateClanInvite({ clan_invite_prefix: 'a'.repeat(301) }),
     ).rejects.toThrow(BadRequestException);
   });
 

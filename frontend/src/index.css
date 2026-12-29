@@ -1992,9 +1992,8 @@ kbd {
 
 .clan-invite-grid {
   display: grid;
-  grid-template-columns: minmax(150px, 0.9fr) minmax(0, 1.6fr);
+  grid-template-columns: 1fr;
   gap: 8px;
-  align-items: center;
 }
 
 @media (max-width: 600px) {

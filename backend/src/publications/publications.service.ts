@@ -478,7 +478,11 @@ export class PublicationsService {
         ? (existing.post.attachments as unknown as PostAttachment[])
         : [];
       const baseContent = existing.post.finalContent || existing.post.rawContent || '';
-      const content = await composeSocialContentWithFooter(this.prisma, baseContent);
+      const content = await composeSocialContentWithFooter(
+        this.prisma,
+        baseContent,
+        existing.post.includeClanInvite,
+      );
 
       const result = await adapter.publish({
         postId: existing.post.id,
@@ -587,7 +591,11 @@ export class PublicationsService {
 
     try {
       const baseContent = post.finalContent || post.rawContent;
-      const content = await composeSocialContentWithFooter(this.prisma, baseContent);
+      const content = await composeSocialContentWithFooter(
+        this.prisma,
+        baseContent,
+        post.includeClanInvite,
+      );
       const result = await publisher.publish({
         postId: post.id,
         content,
