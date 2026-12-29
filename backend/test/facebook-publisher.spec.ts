@@ -73,7 +73,7 @@ describe('FacebookPublisher (FB-01)', () => {
         externalPostId: `${PAGE_ID}_11111`,
         externalUrl: `https://www.facebook.com/${PAGE_ID}_11111`,
       });
-      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
       const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
       expect(url).toBe(`https://graph.facebook.com/v21.0/${PAGE_ID}/feed`);
       expect(url).not.toContain(SECRET_TOKEN);
@@ -122,7 +122,7 @@ describe('FacebookPublisher (FB-01)', () => {
         externalPostId: `${PAGE_ID}_22222`,
         externalUrl: `https://www.facebook.com/${PAGE_ID}_22222`,
       });
-      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
       const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
       expect(url).toBe(`https://graph.facebook.com/v21.0/${PAGE_ID}/photos`);
       expect(JSON.parse(String(init.body))).toEqual({
@@ -177,7 +177,7 @@ describe('FacebookPublisher (FB-01)', () => {
 
       expect(result.externalPostId).toBe(`${PAGE_ID}_33333`);
       expect(mediaService.fetchMedia).toHaveBeenCalledWith('https://cdn.mezon.ai/123/private.png');
-      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(fetchMock).toHaveBeenCalledTimes(3);
       const [, secondInit] = fetchMock.mock.calls[1] as [string, RequestInit];
       expect(secondInit.body).toBeInstanceOf(FormData);
       const form = secondInit.body as FormData;
@@ -219,7 +219,7 @@ describe('FacebookPublisher (FB-01)', () => {
         externalPostId: `${PAGE_ID}_44444`,
         externalUrl: `https://www.facebook.com/${PAGE_ID}_44444`,
       });
-      expect(fetchMock).toHaveBeenCalledTimes(4);
+      expect(fetchMock).toHaveBeenCalledTimes(5);
 
       for (let i = 0; i < 3; i += 1) {
         const [url, init] = fetchMock.mock.calls[i] as [string, RequestInit];

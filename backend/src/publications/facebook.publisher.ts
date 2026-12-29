@@ -210,10 +210,14 @@ export class FacebookPublisher implements PublisherAdapter {
       });
     }
 
+    const externalUrl =
+      (await this.fetchPermalinkBestEffort(externalPostId, params.accessToken)) ??
+      buildFacebookPostUrl(params.pageId, externalPostId);
+
     this.logger.log(`Published Facebook text post ${externalPostId} to page ${params.pageId}`);
     return {
       externalPostId,
-      externalUrl: buildFacebookPostUrl(params.pageId, externalPostId),
+      externalUrl,
     };
   }
 
@@ -238,12 +242,16 @@ export class FacebookPublisher implements PublisherAdapter {
       });
     }
 
+    const externalUrl =
+      (await this.fetchPermalinkBestEffort(externalPostId, params.accessToken)) ??
+      buildFacebookPostUrl(params.pageId, externalPostId);
+
     this.logger.log(
       `Published Facebook single-photo post ${externalPostId} to page ${params.pageId}`,
     );
     return {
       externalPostId,
-      externalUrl: buildFacebookPostUrl(params.pageId, externalPostId),
+      externalUrl,
     };
   }
 
@@ -295,13 +303,38 @@ export class FacebookPublisher implements PublisherAdapter {
       );
     }
 
+    const externalUrl =
+      (await this.fetchPermalinkBestEffort(externalPostId, params.accessToken)) ??
+      buildFacebookPostUrl(params.pageId, externalPostId);
+
     this.logger.log(
       `Published Facebook multi-photo post (${mediaFbids.length} photos) ${externalPostId} to page ${params.pageId}`,
     );
     return {
       externalPostId,
-      externalUrl: buildFacebookPostUrl(params.pageId, externalPostId),
+      externalUrl,
     };
+  }
+
+  private async fetchPermalinkBestEffort(
+    externalPostId: string,
+    accessToken: string,
+  ): Promise<string | null> {
+    try {
+      const url = `${this.graphBaseUrl}/${encodeURIComponent(externalPostId)}?fields=permalink_url,link&access_token=${encodeURIComponent(accessToken)}`;
+      const response = await this.fetchFn(url, {
+        method: 'GET',
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (!response.ok) return null;
+      const data = (await response.json().catch(() => ({}))) as {
+        permalink_url?: string;
+        link?: string;
+      };
+      return data.permalink_url?.trim() || data.link?.trim() || null;
+    } catch {
+      return null;
+    }
   }
 
   private async uploadPhoto(params: {
