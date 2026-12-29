@@ -1,6 +1,10 @@
-import { AlertTriangle, Check, ExternalLink, Loader2, Users, X } from 'lucide-react';
+import { AlertTriangle, Check, ExternalLink, Loader2, RotateCcw, Users, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { formatClanInviteLine } from '../../utils/xWebIntent';
+import {
+  DEFAULT_CLAN_INVITE_PREFIX,
+  DEFAULT_CLAN_INVITE_URL,
+  formatClanInviteLine,
+} from '../../utils/xWebIntent';
 import { isValidHttpUrl } from './UrlAttachmentBox';
 
 interface ClanInviteBoxProps {
@@ -158,7 +162,27 @@ export function ClanInviteBox({
     void persistSettings({ clan_invite_url: null });
   };
 
+  const handleResetDefault = () => {
+    onChange({
+      includeClanInvite,
+      clanInviteUrl: DEFAULT_CLAN_INVITE_URL,
+      clanInvitePrefix: DEFAULT_CLAN_INVITE_PREFIX,
+    });
+    if (debounceRef.current !== null) {
+      window.clearTimeout(debounceRef.current);
+      debounceRef.current = null;
+    }
+    pendingPayloadRef.current = null;
+    void persistSettings({
+      clan_invite_url: DEFAULT_CLAN_INVITE_URL,
+      clan_invite_prefix: DEFAULT_CLAN_INVITE_PREFIX,
+    });
+  };
+
   const trimmedUrl = clanInviteUrl.trim();
+  const isCustomOrModified =
+    trimmedUrl !== DEFAULT_CLAN_INVITE_URL ||
+    clanInvitePrefix.trim() !== DEFAULT_CLAN_INVITE_PREFIX;
   const urlValid = isValidHttpUrl(trimmedUrl);
   const previewLine = urlValid ? formatClanInviteLine(trimmedUrl, clanInvitePrefix) : '';
 
@@ -187,7 +211,18 @@ export function ClanInviteBox({
           <span>Đính kèm link mời tham gia clan</span>
         </label>
 
-        <div style={{ fontSize: 12 }}>
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 12 }}>
+          {includeClanInvite && isCustomOrModified && !disabled && (
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost"
+              onClick={handleResetDefault}
+              title="Khôi phục câu dẫn và link mời cộng đồng mặc định"
+              style={{ padding: '2px 8px', fontSize: 11.5 }}
+            >
+              <RotateCcw size={12} /> Mặc định
+            </button>
+          )}
           {saveState === 'saving' && (
             <span className="text-muted" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
               <Loader2 size={12} className="spin" /> Đang lưu...
@@ -211,8 +246,8 @@ export function ClanInviteBox({
               value={clanInvitePrefix}
               onChange={(e) => handlePrefixChange(e.target.value)}
               onBlur={flushPendingSettings}
-              maxLength={120}
-              placeholder="Chữ dẫn (vd: Tham gia clan:)"
+              maxLength={200}
+              placeholder="Chữ dẫn trước link mời cộng đồng"
               disabled={disabled}
               aria-label="Chữ dẫn trước link mời clan"
             />
@@ -266,7 +301,7 @@ export function ClanInviteBox({
             <div className="alert alert-warning" style={{ margin: 0, padding: '8px 10px', fontSize: 12 }}>
               <AlertTriangle size={14} style={{ flexShrink: 0 }} />
               <span>
-                Vui lòng nhập link mời clan trước khi đăng lên X (hoặc bỏ tích nếu bài này không cần).
+                Vui lòng nhập link mời clan trước khi đăng bài (hoặc bỏ tích nếu bài này không cần).
                 Link và chữ dẫn sẽ tự động lưu chung để điền sẵn ở các bài viết sau.
               </span>
             </div>
