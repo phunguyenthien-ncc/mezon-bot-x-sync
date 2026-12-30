@@ -1,13 +1,18 @@
 import {
   BadGatewayException,
   BadRequestException,
+  Inject,
   Injectable,
+  Logger,
   Optional,
   PayloadTooLargeException,
 } from '@nestjs/common';
+import { createHmac, timingSafeEqual } from 'crypto';
 import { lookup as dnsLookup } from 'dns/promises';
 import { isIP } from 'net';
 import { basename } from 'path';
+import sharp from 'sharp';
+import { APP_CONFIG, type AppConfig } from '../config/app-config';
 import {
   appendCdnSignature,
   extractChannelIdFromMezonCdnUrl,
@@ -15,7 +20,10 @@ import {
 } from '../mezon/attachment-url';
 import { MezonBotService } from '../mezon/mezon-bot.service';
 
-export const MAX_MEDIA_BYTES = 50 * 1024 * 1024; // 20 MB
+export const MAX_MEDIA_BYTES = 50 * 1024 * 1024; // 50 MB
+export const THREADS_SAFE_IMAGE_BYTES = Math.floor(7.5 * 1024 * 1024); // 7.5 MB (< Threads 8MB hard limit)
+const THREADS_MAX_DIMENSION = 2048;
+const THREADS_PROXY_TTL_SEC = 15 * 60; // 15 minutes
 const FETCH_TIMEOUT_MS = 15_000;
 const MAX_REDIRECTS = 3;
 
@@ -23,6 +31,29 @@ export interface ProxiedMedia {
   buffer: Buffer;
   contentType: string;
   filename: string;
+}
+
+export interface PreparedThreadsImage {
+  url: string;
+  compressed: boolean;
+  cleanup?: () => void;
+}
+
+function isThreadsNativeContentType(contentType: string): boolean {
+  const normalized = contentType.toLowerCase().split(';')[0].trim();
+  return normalized === 'image/jpeg' || normalized === 'image/jpg' || normalized === 'image/png';
+}
+
+function isPublicHttpsBaseUrl(rawUrl?: string | null): boolean {
+  if (!rawUrl) return false;
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    return host !== 'localhost' && host !== '127.0.0.1' && host !== '::1';
+  } catch {
+    return false;
+  }
 }
 
 export type DnsLookupFn = (hostname: string) => Promise<Array<{ address: string }>>;
@@ -111,12 +142,179 @@ export function sanitizeFilename(rawName: string | undefined, fallback = 'attach
 
 @Injectable()
 export class MediaService {
+  private readonly logger = new Logger(MediaService.name);
   private readonly lookupFn: DnsLookupFn;
   private readonly fetchFn: typeof fetch;
 
-  constructor(@Optional() private readonly mezonBotService?: MezonBotService) {
+  constructor(
+    @Optional() private readonly mezonBotService?: MezonBotService,
+    @Optional() @Inject(APP_CONFIG) private readonly config?: AppConfig,
+  ) {
     this.lookupFn = (hostname) => dnsLookup(hostname, { all: true });
     this.fetchFn = fetch;
+  }
+
+  private getProxySigningSecret(): string {
+    return (
+      this.config?.tokenEncryptionKey ||
+      this.config?.mezon?.token ||
+      this.config?.databaseUrl ||
+      'mezon-sync-threads-media-proxy'
+    );
+  }
+
+  private signThreadsProxyParams(url: string, exp: number): string {
+    return createHmac('sha256', this.getProxySigningSecret())
+      .update(`${exp}:${url}`)
+      .digest('hex')
+      .slice(0, 32);
+  }
+
+  buildThreadsProxyUrl(imageUrl: string, nowMs = Date.now()): string | null {
+    if (!isPublicHttpsBaseUrl(this.config?.publicBaseUrl)) {
+      return null;
+    }
+    const exp = Math.floor(nowMs / 1000) + THREADS_PROXY_TTL_SEC;
+    const sig = this.signThreadsProxyParams(imageUrl, exp);
+    const params = new URLSearchParams({
+      url: imageUrl,
+      exp: String(exp),
+      sig,
+    });
+    return `${this.config!.publicBaseUrl}/api/media/threads-image?${params.toString()}`;
+  }
+
+  async compressImageForThreads(buffer: Buffer): Promise<Buffer> {
+    const qualities = [82, 70, 55];
+    let lastOutput = buffer;
+
+    for (const quality of qualities) {
+      lastOutput = await sharp(buffer)
+        .rotate()
+        .resize({
+          width: THREADS_MAX_DIMENSION,
+          height: THREADS_MAX_DIMENSION,
+          fit: 'inside',
+          withoutEnlargement: true,
+        })
+        .jpeg({ quality, mozjpeg: true })
+        .toBuffer();
+
+      if (lastOutput.byteLength <= THREADS_SAFE_IMAGE_BYTES) {
+        return lastOutput;
+      }
+    }
+
+    return lastOutput;
+  }
+
+  async getCompressedThreadsImage(
+    rawUrl: string,
+    expRaw: string,
+    sigRaw: string,
+    deps?: { fetchImpl?: typeof fetch; lookup?: DnsLookupFn; nowMs?: number },
+  ): Promise<{ buffer: Buffer; contentType: string }> {
+    const url = (rawUrl ?? '').trim();
+    const exp = Number(expRaw);
+    const sig = (sigRaw ?? '').trim();
+
+    if (!url || !Number.isFinite(exp) || !sig) {
+      throw new BadRequestException('Thiếu tham số xác thực ảnh nén Threads.');
+    }
+
+    const nowSec = Math.floor((deps?.nowMs ?? Date.now()) / 1000);
+    if (exp < nowSec) {
+      throw new BadRequestException('Link ảnh nén tạm cho Threads đã hết hạn.');
+    }
+
+    const expectedSig = this.signThreadsProxyParams(url, exp);
+    const sigBuf = Buffer.from(sig, 'utf8');
+    const expBuf = Buffer.from(expectedSig, 'utf8');
+    if (sigBuf.length !== expBuf.length || !timingSafeEqual(sigBuf, expBuf)) {
+      throw new BadRequestException('Chữ ký xác thực ảnh nén Threads không hợp lệ.');
+    }
+
+    const media = await this.fetchMedia(url, {
+      fetchImpl: deps?.fetchImpl,
+      lookup: deps?.lookup,
+    });
+    const originalMb = (media.buffer.byteLength / (1024 * 1024)).toFixed(2);
+    const compressedBuffer = await this.compressImageForThreads(media.buffer);
+    const compressedMb = (compressedBuffer.byteLength / (1024 * 1024)).toFixed(2);
+    this.logger.log(
+      `Served compressed Threads image ${media.filename}: ${originalMb}MB (${media.contentType}) -> ${compressedMb}MB (image/jpeg)`,
+    );
+
+    return {
+      buffer: compressedBuffer,
+      contentType: 'image/jpeg',
+    };
+  }
+
+  async prepareThreadsImageUrl(
+    imageUrl: string,
+    deps?: { fetchImpl?: typeof fetch; lookup?: DnsLookupFn },
+  ): Promise<PreparedThreadsImage> {
+    const fetchImpl = deps?.fetchImpl ?? this.fetchFn;
+    let detectedBytes: number | null = null;
+    let detectedContentType = '';
+
+    // 1. Lightweight HEAD check to skip downloading small JPEG/PNG images
+    try {
+      const headRes = await fetchImpl(imageUrl, {
+        method: 'HEAD',
+        redirect: 'follow',
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (headRes.ok) {
+        const declaredLength = Number(headRes.headers.get('content-length') ?? '0');
+        detectedContentType = headRes.headers.get('content-type') ?? '';
+        if (Number.isFinite(declaredLength) && declaredLength > 0) {
+          detectedBytes = declaredLength;
+          if (
+            declaredLength <= THREADS_SAFE_IMAGE_BYTES &&
+            isThreadsNativeContentType(detectedContentType)
+          ) {
+            return { url: imageUrl, compressed: false };
+          }
+        }
+      }
+    } catch {
+      // Fallback to fetching full media if HEAD is unavailable
+    }
+
+    // 2. If HEAD didn't give size/format, fetch once to verify whether compression is actually needed
+    if (detectedBytes === null) {
+      const media = await this.fetchMedia(imageUrl, {
+        fetchImpl,
+        ...(deps?.lookup ? { lookup: deps.lookup } : {}),
+      });
+      detectedBytes = media.buffer.byteLength;
+      detectedContentType = media.contentType;
+      if (
+        media.buffer.byteLength <= THREADS_SAFE_IMAGE_BYTES &&
+        isThreadsNativeContentType(media.contentType)
+      ) {
+        return { url: imageUrl, compressed: false };
+      }
+    }
+
+    // 3. Stateless signed HTTPS proxy URL (works on both Vercel Serverless and VPS; 0 external services)
+    const proxyUrl = this.buildThreadsProxyUrl(imageUrl);
+    if (proxyUrl) {
+      return {
+        url: proxyUrl,
+        compressed: true,
+      };
+    }
+
+    // 4. PUBLIC_BASE_URL not configured (e.g. localhost) -> return concise user-friendly error
+    const sizeMb = (detectedBytes / (1024 * 1024)).toFixed(2);
+    const errorMsg =
+      detectedBytes > THREADS_SAFE_IMAGE_BYTES
+        ? `Ảnh nặng ${sizeMb}MB vượt quá giới hạn 8MB của Threads.`
+        : `Định dạng ảnh (${detectedContentType || 'không xác định'}) chưa tương thích với Threads (chỉ hỗ trợ JPEG/PNG).`;
+    throw new PayloadTooLargeException(errorMsg);
   }
 
   async signMediaUrl(
