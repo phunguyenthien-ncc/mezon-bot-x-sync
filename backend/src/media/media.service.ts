@@ -15,7 +15,7 @@ import {
 } from '../mezon/attachment-url';
 import { MezonBotService } from '../mezon/mezon-bot.service';
 
-export const MAX_MEDIA_BYTES = 20 * 1024 * 1024; // 20 MB
+export const MAX_MEDIA_BYTES = 50 * 1024 * 1024; // 20 MB
 const FETCH_TIMEOUT_MS = 15_000;
 const MAX_REDIRECTS = 3;
 
