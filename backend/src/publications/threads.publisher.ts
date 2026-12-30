@@ -1,5 +1,6 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { SocialPlatform } from '@prisma/client';
+import { MediaService, type PreparedThreadsImage } from '../media/media.service';
 import {
   appendCdnSignature,
   extractChannelIdFromMezonCdnUrl,
@@ -63,6 +64,7 @@ export interface ThreadsPublisherDeps {
   fetchImpl?: typeof fetch;
   sleepImpl?: (ms: number) => Promise<void>;
   getCdnSignature?: (channelId: string) => Promise<string | null>;
+  prepareThreadsImageUrl?: (imageUrl: string) => Promise<PreparedThreadsImage>;
   pollIntervalMs?: number;
   pollMaxAttempts?: number;
 }
@@ -159,7 +161,10 @@ export class ThreadsPublisher implements PublisherAdapter {
   readonly platform = SocialPlatform.threads;
   private readonly logger = new Logger(ThreadsPublisher.name);
 
-  constructor(@Optional() private readonly mezonBotService?: MezonBotService) { }
+  constructor(
+    @Optional() private readonly mezonBotService?: MezonBotService,
+    @Optional() private readonly mediaService?: MediaService,
+  ) {}
 
   async publish(input: PublishInput, deps?: ThreadsPublisherDeps): Promise<PublishResult> {
     const fetchImpl = deps?.fetchImpl ?? fetch;
@@ -170,6 +175,11 @@ export class ThreadsPublisher implements PublisherAdapter {
       deps?.getCdnSignature ??
       (this.mezonBotService
         ? (channelId: string) => this.mezonBotService!.getCdnSignature(channelId)
+        : undefined);
+    const prepareImage =
+      deps?.prepareThreadsImageUrl ??
+      (this.mediaService
+        ? (url: string) => this.mediaService!.prepareThreadsImageUrl(url, { fetchImpl })
         : undefined);
 
     const userId = input.externalAccountId?.trim();
@@ -182,67 +192,104 @@ export class ThreadsPublisher implements PublisherAdapter {
     }
 
     const formattedText = formatThreadsText(input.content, input.includeUrl, input.customUrl);
-    const imageUrls = await this.resolveImageUrls(input.attachments ?? [], getCdnSignature);
+    const resolvedUrls = await this.resolveImageUrls(input.attachments ?? [], getCdnSignature);
 
-    if (!formattedText && imageUrls.length === 0) {
+    if (!formattedText && resolvedUrls.length === 0) {
       throw new ThreadsPublishError(
         'Bài viết không có nội dung văn bản và không có ảnh hợp lệ để đăng lên Threads.',
         { retryable: false },
       );
     }
 
-    let creationId: string;
+    const imageUrls: string[] = [];
+    const cleanups: Array<() => void> = [];
 
-    if (imageUrls.length === 0) {
-      creationId = await this.createContainer(
-        userId,
-        accessToken,
-        {
-          media_type: 'TEXT',
-          text: formattedText,
-        },
-        fetchImpl,
-      );
-    } else if (imageUrls.length === 1) {
-      creationId = await this.createContainer(
-        userId,
-        accessToken,
-        {
-          media_type: 'IMAGE',
-          image_url: imageUrls[0],
-          ...(formattedText ? { text: formattedText } : {}),
-        },
-        fetchImpl,
-      );
-      await this.waitForContainerReady(
-        creationId,
-        accessToken,
-        fetchImpl,
-        sleepImpl,
-        pollIntervalMs,
-        pollMaxAttempts,
-      );
-    } else {
-      const carouselImages = imageUrls.slice(0, THREADS_MAX_CAROUSEL_ITEMS);
-      const itemContainerIds: string[] = [];
+    try {
+      for (const rawUrl of resolvedUrls) {
+        if (!prepareImage) {
+          imageUrls.push(rawUrl);
+          continue;
+        }
+        const prepared = await prepareImage(rawUrl);
+        imageUrls.push(prepared.url);
+        if (prepared.cleanup) {
+          cleanups.push(prepared.cleanup);
+        }
+      }
 
-      for (const imageUrl of carouselImages) {
-        const itemId = await this.createContainer(
+      let creationId: string;
+
+      if (imageUrls.length === 0) {
+        creationId = await this.createContainer(
+          userId,
+          accessToken,
+          {
+            media_type: 'TEXT',
+            text: formattedText,
+          },
+          fetchImpl,
+        );
+      } else if (imageUrls.length === 1) {
+        creationId = await this.createContainer(
           userId,
           accessToken,
           {
             media_type: 'IMAGE',
-            image_url: imageUrl,
-            is_carousel_item: 'true',
+            image_url: imageUrls[0],
+            ...(formattedText ? { text: formattedText } : {}),
           },
           fetchImpl,
         );
-        itemContainerIds.push(itemId);
-      }
-
-      for (const itemId of itemContainerIds) {
         await this.waitForContainerReady(
-          itemId,
+          creationId,
+          accessToken,
+          fetchImpl,
+          sleepImpl,
+          pollIntervalMs,
+          pollMaxAttempts,
+        );
+      } else {
+        const carouselImages = imageUrls.slice(0, THREADS_MAX_CAROUSEL_ITEMS);
+        const itemContainerIds: string[] = [];
+
+        for (const imageUrl of carouselImages) {
+          const itemId = await this.createContainer(
+            userId,
+            accessToken,
+            {
+              media_type: 'IMAGE',
+              image_url: imageUrl,
+              is_carousel_item: 'true',
+            },
+            fetchImpl,
+          );
+          itemContainerIds.push(itemId);
+        }
+
+        for (const itemId of itemContainerIds) {
+          await this.waitForContainerReady(
+            itemId,
+            accessToken,
+            fetchImpl,
+            sleepImpl,
+            pollIntervalMs,
+            pollMaxAttempts,
+          );
+        }
+
+        creationId = await this.createContainer(
+          userId,
+          accessToken,
+          {
+            media_type: 'CAROUSEL',
+            children: itemContainerIds.join(','),
+            ...(formattedText ? { text: formattedText } : {}),
+          },
+          fetchImpl,
+        );
+
+        await this.waitForContainerReady(
+          creationId,
           accessToken,
           fetchImpl,
           sleepImpl,
@@ -251,38 +298,26 @@ export class ThreadsPublisher implements PublisherAdapter {
         );
       }
 
-      creationId = await this.createContainer(
-        userId,
-        accessToken,
-        {
-          media_type: 'CAROUSEL',
-          children: itemContainerIds.join(','),
-          ...(formattedText ? { text: formattedText } : {}),
-        },
-        fetchImpl,
+      const externalPostId = await this.publishContainer(userId, accessToken, creationId, fetchImpl);
+      const externalUrl = await this.fetchPermalinkBestEffort(externalPostId, accessToken, fetchImpl);
+
+      this.logger.log(
+        `Published post ${input.postId} to Threads (${imageUrls.length} images) -> ${externalPostId}`,
       );
 
-      await this.waitForContainerReady(
-        creationId,
-        accessToken,
-        fetchImpl,
-        sleepImpl,
-        pollIntervalMs,
-        pollMaxAttempts,
-      );
+      return {
+        externalPostId,
+        externalUrl,
+      };
+    } finally {
+      for (const cleanup of cleanups) {
+        try {
+          cleanup();
+        } catch {
+          // Ignore cleanup errors
+        }
+      }
     }
-
-    const externalPostId = await this.publishContainer(userId, accessToken, creationId, fetchImpl);
-    const externalUrl = await this.fetchPermalinkBestEffort(externalPostId, accessToken, fetchImpl);
-
-    this.logger.log(
-      `Published post ${input.postId} to Threads (${imageUrls.length} images) -> ${externalPostId}`,
-    );
-
-    return {
-      externalPostId,
-      externalUrl,
-    };
   }
 
   private async resolveImageUrls(
