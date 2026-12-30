@@ -26,6 +26,7 @@ export interface ThreadsConfig {
 export interface AppConfig {
   port: number;
   appPublicUrl: string;
+  publicBaseUrl?: string | null;
   corsOrigin: string;
   timezone: string;
   databaseUrl: string;
@@ -53,6 +54,8 @@ const mezonIdList = z
 const envSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(3001),
   APP_PUBLIC_URL: z.string().url('must be a valid URL').default('http://localhost:5173'),
+  PUBLIC_BASE_URL: z.string().url('must be a valid URL').optional(),
+  VERCEL_URL: z.string().optional(),
   CORS_ORIGIN: z.string().default('http://localhost:5173'),
   TIMEZONE: z
     .string()
@@ -107,9 +110,21 @@ export function loadAppConfig(env: NodeJS.ProcessEnv): AppConfig {
 
   const values = result.data;
 
+  const appPublicUrl = values.APP_PUBLIC_URL.replace(/\/+$/, '');
+  const vercelHttpsUrl = values.VERCEL_URL
+    ? values.VERCEL_URL.startsWith('http')
+      ? values.VERCEL_URL.replace(/\/+$/, '')
+      : `https://${values.VERCEL_URL.replace(/\/+$/, '')}`
+    : null;
+  const resolvedPublicBaseUrl =
+    (values.PUBLIC_BASE_URL ? values.PUBLIC_BASE_URL.replace(/\/+$/, '') : null) ??
+    vercelHttpsUrl ??
+    (appPublicUrl.startsWith('https://') ? appPublicUrl : null);
+
   return {
     port: values.PORT,
-    appPublicUrl: values.APP_PUBLIC_URL.replace(/\/+$/, ''),
+    appPublicUrl,
+    publicBaseUrl: resolvedPublicBaseUrl,
     corsOrigin: values.CORS_ORIGIN,
     timezone: values.TIMEZONE,
     databaseUrl: values.DATABASE_URL,

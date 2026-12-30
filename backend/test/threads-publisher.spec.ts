@@ -1,4 +1,7 @@
 import { SocialPlatform } from '@prisma/client';
+import sharp from 'sharp';
+import type { AppConfig } from '../src/config/app-config';
+import { MediaService } from '../src/media/media.service';
 import {
   appendClanInviteToContent,
   countUnicodeChars,
@@ -331,6 +334,174 @@ describe('ThreadsPublisher (TH-01)', () => {
         'Image aspect ratio is not supported',
       );
       expect((caught400 as ThreadsPublishError).message).toContain('subcode=2207026');
+    });
+
+    it('uses prepareThreadsImageUrl and always invokes cleanup after publishing', async () => {
+      const cleanup = jest.fn();
+      const prepareThreadsImageUrl = jest.fn(async () => ({
+        url: 'https://litter.catbox.moe/compressed.jpg',
+        compressed: true,
+        cleanup,
+      }));
+
+      const sentUrls: string[] = [];
+      const fetchMock = jest.fn(async (url: string | URL | Request, init?: RequestInit) => {
+        const u = String(url);
+        if (u.endsWith('/threads') && init?.method === 'POST') {
+          const params = new URLSearchParams(String(init.body ?? ''));
+          sentUrls.push(params.get('image_url') ?? '');
+          return mockJsonResponse({ id: 'img-container-1' });
+        }
+        if (u.includes('fields=status')) {
+          return mockJsonResponse({ status: 'FINISHED' });
+        }
+        if (u.endsWith('/threads_publish')) {
+          return mockJsonResponse({ id: 'published-1' });
+        }
+        return mockJsonResponse({ permalink: 'https://www.threads.net/@u/post/1' });
+      }) as unknown as typeof fetch;
+
+      const publisher = new ThreadsPublisher();
+      const result = await publisher.publish(
+        {
+          postId: 'p-compress',
+          content: 'Heavy photo',
+          includeUrl: false,
+          customUrl: null,
+          attachments: [
+            {
+              url: 'https://cdn.mezon.ai/heavy.png',
+              filename: 'heavy.png',
+              mime_type: 'image/png',
+            },
+          ],
+          accessToken: 'tok',
+          externalAccountId: '12345',
+        },
+        { fetchImpl: fetchMock, sleepImpl: noopSleep, prepareThreadsImageUrl },
+      );
+
+      expect(result.externalPostId).toBe('published-1');
+      expect(sentUrls).toEqual(['https://litter.catbox.moe/compressed.jpg']);
+      expect(cleanup).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('MediaService stateless Threads image compression proxy', () => {
+    const publicLookup = async () => [{ address: '93.184.216.34' }];
+
+    it('skips compression when HEAD reports small JPEG/PNG image', async () => {
+      const mediaService = new MediaService();
+      const fetchMock = jest.fn(async () => ({
+        ok: true,
+        status: 200,
+        headers: new Headers({
+          'content-length': String(1024 * 1024),
+          'content-type': 'image/png',
+        }),
+      })) as unknown as typeof fetch;
+
+      const res = await mediaService.prepareThreadsImageUrl('https://cdn.mezon.ai/small.png', {
+        fetchImpl: fetchMock,
+        lookup: publicLookup,
+      });
+
+      expect(res).toEqual({
+        url: 'https://cdn.mezon.ai/small.png',
+        compressed: false,
+      });
+    });
+
+    it('builds stateless signed HTTPS proxy URL and serves sharp-compressed JPEG on demand', async () => {
+      const sampleWebp = await sharp({
+        create: { width: 64, height: 64, channels: 3, background: { r: 220, g: 100, b: 50 } },
+      })
+        .webp()
+        .toBuffer();
+
+      const config = {
+        publicBaseUrl: 'https://mezon-x-sync.vercel.app',
+        tokenEncryptionKey: 'test-secret-key-123456',
+      } as AppConfig;
+      const mediaService = new MediaService(undefined, config);
+
+      const fetchMock = jest.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+        if (init?.method === 'HEAD') {
+          return {
+            ok: true,
+            status: 200,
+            headers: new Headers({
+              'content-length': String(25 * 1024 * 1024),
+              'content-type': 'image/png',
+            }),
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({
+            'content-length': String(sampleWebp.byteLength),
+            'content-type': 'image/webp',
+          }),
+          arrayBuffer: async () =>
+            sampleWebp.buffer.slice(
+              sampleWebp.byteOffset,
+              sampleWebp.byteOffset + sampleWebp.byteLength,
+            ),
+        };
+      }) as unknown as typeof fetch;
+
+      const prepared = await mediaService.prepareThreadsImageUrl(
+        'https://cdn.mezon.ai/heavy.png',
+        { fetchImpl: fetchMock, lookup: publicLookup },
+      );
+
+      expect(prepared.compressed).toBe(true);
+      const parsed = new URL(prepared.url);
+      expect(parsed.origin + parsed.pathname).toBe(
+        'https://mezon-x-sync.vercel.app/api/media/threads-image',
+      );
+
+      // Verify stateless verification works even on a brand-new MediaService instance (serverless)
+      const secondInstance = new MediaService(undefined, config);
+      const served = await secondInstance.getCompressedThreadsImage(
+        parsed.searchParams.get('url')!,
+        parsed.searchParams.get('exp')!,
+        parsed.searchParams.get('sig')!,
+        { fetchImpl: fetchMock, lookup: publicLookup },
+      );
+
+      expect(served.contentType).toBe('image/jpeg');
+      expect(served.buffer.byteLength).toBeGreaterThan(0);
+
+      // Reject tampered signature
+      await expect(
+        secondInstance.getCompressedThreadsImage(
+          parsed.searchParams.get('url')!,
+          parsed.searchParams.get('exp')!,
+          '00000000000000000000000000000000',
+          { fetchImpl: fetchMock, lookup: publicLookup },
+        ),
+      ).rejects.toThrow(/Chữ ký/);
+    });
+
+    it('throws clear PayloadTooLargeException when PUBLIC_BASE_URL is not configured', async () => {
+      const mediaService = new MediaService();
+      const fetchMock = jest.fn(async () => ({
+        ok: true,
+        status: 200,
+        headers: new Headers({
+          'content-length': String(24 * 1024 * 1024),
+          'content-type': 'image/png',
+        }),
+      })) as unknown as typeof fetch;
+
+      await expect(
+        mediaService.prepareThreadsImageUrl('https://cdn.mezon.ai/heavy.png', {
+          fetchImpl: fetchMock,
+          lookup: publicLookup,
+        }),
+      ).rejects.toThrow(/vượt quá giới hạn 8MB của Threads/);
     });
   });
 });
