@@ -979,29 +979,24 @@ export class MezonBotService implements OnApplicationBootstrap, OnModuleDestroy 
         ? `${payload.previewText.slice(0, 97)}...`
         : payload.previewText;
 
-    const prefix = '⏰ Nhắc lịch đăng bài lên X: ';
-    const text = `${prefix}${mentionLabel}\n📝 ${snippet}\n🔗 Preview & Đăng lên X: ${previewUrl}`;
-
-    const mentionStart = prefix.length;
-    const mentionEnd = mentionStart + mentionLabel.length;
-    const mentions: ApiMessageMention[] = [
-      {
-        user_id: payload.targetMezonUserId,
-        s: mentionStart,
-        e: mentionEnd,
-      },
-    ];
+    const text = `⏰ Nhắc lịch đăng bài lên X dành cho ${mentionLabel}\n📝 ${snippet}\n🔗 Preview & Đăng lên X: ${previewUrl}`;
 
     try {
-      const channel = await this.client.channels.fetch(payload.channelId);
-      await channel.send({ t: text }, mentions);
+      const user = await this.client.users.fetch(payload.targetMezonUserId);
+      if (!user) {
+        this.logger.warn(
+          `Mezon user ${payload.targetMezonUserId} not found for alarm reminder DM (post=${payload.postId})`,
+        );
+        return false;
+      }
+      await user.sendDM({ t: text });
       this.logger.log(
-        `Sent Mezon alarm reminder to ${payload.targetMezonUserId} for post ${payload.postId}`,
+        `Sent Mezon alarm reminder DM to ${payload.targetMezonUserId} for post ${payload.postId}`,
       );
       return true;
     } catch (error) {
       this.logger.error(
-        `Failed to send Mezon alarm reminder (post=${payload.postId}): ${describeError(error)}`,
+        `Failed to send Mezon alarm reminder DM (post=${payload.postId}, user=${payload.targetMezonUserId}): ${describeError(error)}`,
       );
       return false;
     }
