@@ -65,6 +65,7 @@ export function AlarmPanel({
   const [targetUserId, setTargetUserId] = useState<string>(
     alarm?.targetMezonUserId ?? authorMezonId,
   );
+  const [defaultContact, setDefaultContact] = useState<MezonUserOption | null>(null);
   const [knownUsers, setKnownUsers] = useState<MezonUserOption[]>([]);
   const [useCustomUserId, setUseCustomUserId] = useState<boolean>(false);
   const [saving, setSaving] = useState(false);
@@ -74,40 +75,51 @@ export function AlarmPanel({
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([
-      apiClient.listContacts().catch(() => []),
-      apiClient.listPosts({ limit: 100 }).catch(() => ({ items: [] })),
-    ]).then(([contacts, res]) => {
-      if (cancelled) return;
-      const byId = new Map<string, string>();
-      for (const contact of contacts) {
-        if (contact.mezonUserId && !byId.has(contact.mezonUserId)) {
-          byId.set(contact.mezonUserId, contact.username || contact.mezonUserId);
+    apiClient
+      .listContacts()
+      .catch(() => [])
+      .then((contacts) => {
+        if (cancelled) return;
+        const list: MezonUserOption[] = [];
+        const seen = new Set<string>();
+        for (const contact of contacts) {
+          if (contact.mezonUserId && !seen.has(contact.mezonUserId)) {
+            seen.add(contact.mezonUserId);
+            list.push({
+              id: contact.mezonUserId,
+              name: contact.username || contact.mezonUserId,
+            });
+          }
         }
-      }
-      for (const item of res.items ?? []) {
-        if (item.authorMezonId && !byId.has(item.authorMezonId)) {
-          byId.set(item.authorMezonId, item.authorName || item.authorMezonId);
+        const primary =
+          list.find(
+            (u) =>
+              u.name.toLowerCase().replace(/^@/, '') === 'ngan.tonthuy' ||
+              u.id === '1820647107783036928',
+          ) ??
+          list[0] ??
+          null;
+        const ordered = primary
+          ? [primary, ...list.filter((u) => u.id !== primary.id)]
+          : list;
+        setKnownUsers(ordered);
+        setDefaultContact(primary);
+        if (primary && !alarm?.targetMezonUserId) {
+          setTargetUserId(primary.id);
         }
-      }
-      setKnownUsers(
-        Array.from(byId.entries())
-          .map(([id, name]) => ({ id, name }))
-          .sort((a, b) => a.name.localeCompare(b.name, 'vi')),
-      );
-    });
+      });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [alarm?.targetMezonUserId]);
+
+  const defaultTargetId = defaultContact?.id ?? authorMezonId;
 
   const userOptions = useMemo<MezonUserOption[]>(() => {
-    const byId = new Map<string, string>();
-    byId.set(authorMezonId, authorName);
-    for (const user of knownUsers) {
-      if (!byId.has(user.id)) byId.set(user.id, user.name);
+    if (knownUsers.length > 0) {
+      return knownUsers;
     }
-    return Array.from(byId.entries()).map(([id, name]) => ({ id, name }));
+    return [{ id: authorMezonId, name: authorName }];
   }, [authorMezonId, authorName, knownUsers]);
 
   const isTargetInList = userOptions.some((u) => u.id === targetUserId);
@@ -130,7 +142,7 @@ export function AlarmPanel({
       setMode('once');
       setScheduledDate(getTodayDateString());
       setRepeatDays([]);
-      setTargetUserId(authorMezonId);
+      setTargetUserId(defaultTargetId);
       return;
     }
     const nextRepeat = Array.isArray(alarm.repeatDays) ? alarm.repeatDays : [];
@@ -139,8 +151,8 @@ export function AlarmPanel({
     setMode(nextRepeat.length > 0 ? 'repeat' : 'once');
     setScheduledDate(normalizeDateOnly(alarm.scheduledDate));
     setRepeatDays(nextRepeat);
-    setTargetUserId(alarm.targetMezonUserId || authorMezonId);
-  }, [alarm, authorMezonId]);
+    setTargetUserId(alarm.targetMezonUserId || defaultTargetId);
+  }, [alarm, defaultTargetId]);
 
   const toggleDay = (day: number) => {
     setRepeatDays((prev) =>
@@ -307,15 +319,15 @@ export function AlarmPanel({
               <div className="field-label-row">
                 <label className="field-label" htmlFor="alarm-target-select">
                   <UserCheck size={12} style={{ verticalAlign: 'text-bottom', marginRight: 4 }} />
-                  Người được tag
+                  Người nhận nhắc (DM riêng)
                 </label>
-                {(targetUserId !== authorMezonId || useCustomUserId) && (
+                {(targetUserId !== defaultTargetId || useCustomUserId) && (
                   <button
                     type="button"
                     className="link-btn"
                     onClick={() => {
                       setUseCustomUserId(false);
-                      setTargetUserId(authorMezonId);
+                      setTargetUserId(defaultTargetId);
                     }}
                   >
                     Mặc định
@@ -341,7 +353,7 @@ export function AlarmPanel({
                 {userOptions.map((user) => (
                   <option key={user.id} value={user.id}>
                     {user.name}
-                    {user.id === authorMezonId ? ' (Người đăng)' : ''}
+                    {defaultContact && user.id === defaultContact.id ? ' (Phụ trách)' : ''}
                   </option>
                 ))}
                 <option value={CUSTOM_USER_OPTION}>Nhập Mezon User ID khác...</option>

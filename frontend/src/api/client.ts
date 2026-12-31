@@ -330,6 +330,15 @@ export const apiClient = {
     );
   },
 
+  deletePublication(publicationId: string): Promise<{ deleted: boolean; id: string }> {
+    return requestJson<{ deleted: boolean; id: string }>(
+      `/api/publications/${encodeURIComponent(publicationId)}`,
+      {
+        method: 'DELETE',
+      },
+    );
+  },
+
   bulkSchedulePublications(
     payload: BulkSchedulePublicationsPayload,
   ): Promise<BulkSchedulePublicationsResponse> {
