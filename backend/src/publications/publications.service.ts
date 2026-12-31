@@ -428,7 +428,7 @@ export class PublicationsService {
     };
   }
 
-  async publishNow(publicationId: string) {
+  async publishNow(publicationId: string, options?: { async?: boolean }) {
     const existing = await this.prisma.postPublication.findUnique({
       where: { id: publicationId },
       include: {
@@ -473,53 +473,72 @@ export class PublicationsService {
       throw new BadRequestException('Bài viết đang được xử lý hoặc đã đăng.');
     }
 
-    try {
-      const attachments = Array.isArray(existing.post.attachments)
-        ? (existing.post.attachments as unknown as PostAttachment[])
-        : [];
-      const baseContent = existing.post.finalContent || existing.post.rawContent || '';
-      const content = await composeSocialContentWithFooter(
-        this.prisma,
-        baseContent,
-        existing.post.includeClanInvite,
-      );
+    const runPublishJob = async () => {
+      try {
+        const attachments = Array.isArray(existing.post.attachments)
+          ? (existing.post.attachments as unknown as PostAttachment[])
+          : [];
+        const baseContent = existing.post.finalContent || existing.post.rawContent || '';
+        const content = await composeSocialContentWithFooter(
+          this.prisma,
+          baseContent,
+          existing.post.includeClanInvite,
+        );
 
-      const result = await adapter.publish({
-        postId: existing.post.id,
-        content,
-        includeUrl: existing.post.includeUrl,
-        customUrl: existing.post.customUrl,
-        attachments,
-        accessToken: credentials.accessToken,
-        externalAccountId: credentials.externalAccountId,
+        const result = await adapter.publish({
+          postId: existing.post.id,
+          content,
+          includeUrl: existing.post.includeUrl,
+          customUrl: existing.post.customUrl,
+          attachments,
+          accessToken: credentials.accessToken,
+          externalAccountId: credentials.externalAccountId,
+        });
+
+        return await this.prisma.postPublication.update({
+          where: { id: publicationId },
+          data: {
+            status: PublicationStatus.published,
+            externalPostId: result.externalPostId,
+            externalUrl: result.externalUrl ?? null,
+            publishedAt: new Date(),
+            lastError: null,
+          },
+        });
+      } catch (err) {
+        const rawError = err instanceof Error ? err.message : 'Đăng bài thất bại';
+        const safeError = redactAccessToken(rawError, credentials.accessToken);
+        this.logger.warn(
+          `Immediate publish failed for publication ${publicationId} (${existing.platform}): ${safeError}`,
+        );
+
+        return await this.prisma.postPublication.update({
+          where: { id: publicationId },
+          data: {
+            status: PublicationStatus.failed,
+            retryCount: { increment: 1 },
+            lastError: safeError.slice(0, 1000),
+          },
+        });
+      }
+    };
+
+    if (options?.async) {
+      void runPublishJob().catch((err) => {
+        this.logger.error(
+          `Unhandled background publish error for ${publicationId}: ${err instanceof Error ? err.message : String(err)}`,
+        );
       });
 
-      return await this.prisma.postPublication.update({
-        where: { id: publicationId },
-        data: {
-          status: PublicationStatus.published,
-          externalPostId: result.externalPostId,
-          externalUrl: result.externalUrl ?? null,
-          publishedAt: new Date(),
-          lastError: null,
-        },
-      });
-    } catch (err) {
-      const rawError = err instanceof Error ? err.message : 'Đăng bài thất bại';
-      const safeError = redactAccessToken(rawError, credentials.accessToken);
-      this.logger.warn(
-        `Immediate publish failed for publication ${publicationId} (${existing.platform}): ${safeError}`,
-      );
-
-      return await this.prisma.postPublication.update({
-        where: { id: publicationId },
-        data: {
-          status: PublicationStatus.failed,
-          retryCount: { increment: 1 },
-          lastError: safeError.slice(0, 1000),
-        },
-      });
+      const { post: _post, socialAccount: _acc, ...publicationRecord } = existing;
+      return {
+        ...publicationRecord,
+        status: PublicationStatus.publishing,
+        lastError: null,
+      };
     }
+
+    return runPublishJob();
   }
 
   async publishThreadsNow(postId: string, socialAccountId?: string) {

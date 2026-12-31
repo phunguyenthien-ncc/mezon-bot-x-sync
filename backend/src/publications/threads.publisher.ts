@@ -16,8 +16,31 @@ export const THREADS_MIN_CAROUSEL_ITEMS = 2;
 export const THREADS_MAX_CAROUSEL_ITEMS = 20;
 
 const REQUEST_TIMEOUT_MS = 25_000;
-const CONTAINER_POLL_INTERVAL_MS = 2_000;
-const CONTAINER_POLL_MAX_ATTEMPTS = 15;
+const CONTAINER_POLL_INTERVAL_MS = 1_500;
+const CONTAINER_POLL_MAX_ATTEMPTS = 20;
+const IMAGE_PREPARE_CONCURRENCY = 4;
+
+async function mapWithConcurrency<T, R>(
+  items: T[],
+  concurrency: number,
+  worker: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  if (items.length === 0) return [];
+  const results = new Array<R>(items.length);
+  let nextIndex = 0;
+
+  const runWorker = async () => {
+    while (nextIndex < items.length) {
+      const current = nextIndex;
+      nextIndex += 1;
+      results[current] = await worker(items[current], current);
+    }
+  };
+
+  const workerCount = Math.min(Math.max(1, concurrency), items.length);
+  await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
+  return results;
+}
 
 const IMAGE_EXT_REGEX = /\.(png|jpe?g|webp|gif)(?:[?#]|$)/i;
 
@@ -201,21 +224,23 @@ export class ThreadsPublisher implements PublisherAdapter {
       );
     }
 
-    const imageUrls: string[] = [];
     const cleanups: Array<() => void> = [];
 
     try {
-      for (const rawUrl of resolvedUrls) {
-        if (!prepareImage) {
-          imageUrls.push(rawUrl);
-          continue;
-        }
-        const prepared = await prepareImage(rawUrl);
-        imageUrls.push(prepared.url);
-        if (prepared.cleanup) {
-          cleanups.push(prepared.cleanup);
-        }
-      }
+      const imageUrls = await mapWithConcurrency(
+        resolvedUrls,
+        IMAGE_PREPARE_CONCURRENCY,
+        async (rawUrl) => {
+          if (!prepareImage) {
+            return rawUrl;
+          }
+          const prepared = await prepareImage(rawUrl);
+          if (prepared.cleanup) {
+            cleanups.push(prepared.cleanup);
+          }
+          return prepared.url;
+        },
+      );
 
       let creationId: string;
 
@@ -250,32 +275,34 @@ export class ThreadsPublisher implements PublisherAdapter {
         );
       } else {
         const carouselImages = imageUrls.slice(0, THREADS_MAX_CAROUSEL_ITEMS);
-        const itemContainerIds: string[] = [];
+        const itemContainerIds = await mapWithConcurrency(
+          carouselImages,
+          IMAGE_PREPARE_CONCURRENCY,
+          (imageUrl) =>
+            this.createContainer(
+              userId,
+              accessToken,
+              {
+                media_type: 'IMAGE',
+                image_url: imageUrl,
+                is_carousel_item: 'true',
+              },
+              fetchImpl,
+            ),
+        );
 
-        for (const imageUrl of carouselImages) {
-          const itemId = await this.createContainer(
-            userId,
-            accessToken,
-            {
-              media_type: 'IMAGE',
-              image_url: imageUrl,
-              is_carousel_item: 'true',
-            },
-            fetchImpl,
-          );
-          itemContainerIds.push(itemId);
-        }
-
-        for (const itemId of itemContainerIds) {
-          await this.waitForContainerReady(
-            itemId,
-            accessToken,
-            fetchImpl,
-            sleepImpl,
-            pollIntervalMs,
-            pollMaxAttempts,
-          );
-        }
+        await Promise.all(
+          itemContainerIds.map((itemId) =>
+            this.waitForContainerReady(
+              itemId,
+              accessToken,
+              fetchImpl,
+              sleepImpl,
+              pollIntervalMs,
+              pollMaxAttempts,
+            ),
+          ),
+        );
 
         creationId = await this.createContainer(
           userId,
@@ -298,7 +325,13 @@ export class ThreadsPublisher implements PublisherAdapter {
         );
       }
 
-      const externalPostId = await this.publishContainer(userId, accessToken, creationId, fetchImpl);
+      const externalPostId = await this.publishContainer(
+        userId,
+        accessToken,
+        creationId,
+        fetchImpl,
+        sleepImpl,
+      );
       const externalUrl = await this.fetchPermalinkBestEffort(externalPostId, accessToken, fetchImpl);
 
       this.logger.log(
@@ -408,12 +441,26 @@ export class ThreadsPublisher implements PublisherAdapter {
     const endpoint = `${THREADS_API_BASE}/${encodeURIComponent(containerId)}?fields=status,error_message&access_token=${encodeURIComponent(accessToken)}`;
 
     for (let attempt = 1; attempt <= pollMaxAttempts; attempt += 1) {
-      const data = await this.requestJson<ThreadsStatusResponse>(
-        endpoint,
-        { method: 'GET' },
-        accessToken,
-        fetchImpl,
-      );
+      let data: ThreadsStatusResponse;
+      try {
+        data = await this.requestJson<ThreadsStatusResponse>(
+          endpoint,
+          { method: 'GET' },
+          accessToken,
+          fetchImpl,
+        );
+      } catch (err) {
+        // Meta eventual consistency: newly created container can briefly return code=24 ("does not exist")
+        if (
+          err instanceof ThreadsPublishError &&
+          err.options.code === 24 &&
+          attempt < pollMaxAttempts
+        ) {
+          await sleepImpl(pollIntervalMs);
+          continue;
+        }
+        throw err;
+      }
 
       const status = (data.status ?? '').toUpperCase();
       if (status === 'FINISHED' || status === 'PUBLISHED') {
@@ -444,6 +491,7 @@ export class ThreadsPublisher implements PublisherAdapter {
     accessToken: string,
     creationId: string,
     fetchImpl: typeof fetch,
+    sleepImpl: (ms: number) => Promise<void> = defaultSleep,
   ): Promise<string> {
     const endpoint = `${THREADS_API_BASE}/${encodeURIComponent(userId)}/threads_publish`;
     const body = new URLSearchParams({
@@ -451,24 +499,43 @@ export class ThreadsPublisher implements PublisherAdapter {
       access_token: accessToken,
     });
 
-    const data = await this.requestJson<ThreadsContainerResponse>(
-      endpoint,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: body.toString(),
-      },
-      accessToken,
-      fetchImpl,
-    );
+    const maxAttempts = 3;
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      try {
+        const data = await this.requestJson<ThreadsContainerResponse>(
+          endpoint,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: body.toString(),
+          },
+          accessToken,
+          fetchImpl,
+        );
 
-    if (!data.id) {
-      throw new ThreadsPublishError('Threads API không trả về ID bài viết sau khi publish.', {
-        retryable: true,
-      });
+        if (!data.id) {
+          throw new ThreadsPublishError('Threads API không trả về ID bài viết sau khi publish.', {
+            retryable: true,
+          });
+        }
+
+        return data.id;
+      } catch (err) {
+        if (
+          err instanceof ThreadsPublishError &&
+          err.options.code === 24 &&
+          attempt < maxAttempts
+        ) {
+          await sleepImpl(CONTAINER_POLL_INTERVAL_MS);
+          continue;
+        }
+        throw err;
+      }
     }
 
-    return data.id;
+    throw new ThreadsPublishError('Threads API không thể publish media container.', {
+      retryable: true,
+    });
   }
 
   private async fetchPermalinkBestEffort(

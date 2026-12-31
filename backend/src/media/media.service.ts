@@ -7,11 +7,12 @@ import {
   Optional,
   PayloadTooLargeException,
 } from '@nestjs/common';
-import { createHmac, timingSafeEqual } from 'crypto';
+import { SocialPlatform } from '@prisma/client';
 import { lookup as dnsLookup } from 'dns/promises';
 import { isIP } from 'net';
 import { basename } from 'path';
 import sharp from 'sharp';
+import { decryptToken } from '../common/token-crypto';
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
 import {
   appendCdnSignature,
@@ -19,12 +20,14 @@ import {
   isMezonCdnHost,
 } from '../mezon/attachment-url';
 import { MezonBotService } from '../mezon/mezon-bot.service';
+import { PrismaService } from '../prisma/prisma.service';
 
 export const MAX_MEDIA_BYTES = 50 * 1024 * 1024; // 50 MB
 export const THREADS_SAFE_IMAGE_BYTES = Math.floor(7.5 * 1024 * 1024); // 7.5 MB (< Threads 8MB hard limit)
 const THREADS_MAX_DIMENSION = 2048;
-const THREADS_PROXY_TTL_SEC = 15 * 60; // 15 minutes
-const FETCH_TIMEOUT_MS = 15_000;
+const THREADS_RELAY_CACHE_TTL_MS = 30 * 60 * 1000; // 30 minutes
+const FACEBOOK_GRAPH_BASE_URL = 'https://graph.facebook.com/v21.0';
+const FETCH_TIMEOUT_MS = 45_000;
 const MAX_REDIRECTS = 3;
 
 export interface ProxiedMedia {
@@ -42,18 +45,6 @@ export interface PreparedThreadsImage {
 function isThreadsNativeContentType(contentType: string): boolean {
   const normalized = contentType.toLowerCase().split(';')[0].trim();
   return normalized === 'image/jpeg' || normalized === 'image/jpg' || normalized === 'image/png';
-}
-
-function isPublicHttpsBaseUrl(rawUrl?: string | null): boolean {
-  if (!rawUrl) return false;
-  try {
-    const parsed = new URL(rawUrl);
-    if (parsed.protocol !== 'https:') return false;
-    const host = parsed.hostname.toLowerCase();
-    return host !== 'localhost' && host !== '127.0.0.1' && host !== '::1';
-  } catch {
-    return false;
-  }
 }
 
 export type DnsLookupFn = (hostname: string) => Promise<Array<{ address: string }>>;
@@ -140,48 +131,124 @@ export function sanitizeFilename(rawName: string | undefined, fallback = 'attach
   return cleaned || fallback;
 }
 
+function getImageCacheKey(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl);
+    return `${parsed.origin}${parsed.pathname}`;
+  } catch {
+    return rawUrl;
+  }
+}
+
 @Injectable()
 export class MediaService {
   private readonly logger = new Logger(MediaService.name);
   private readonly lookupFn: DnsLookupFn;
   private readonly fetchFn: typeof fetch;
+  private readonly threadsRelayCache = new Map<string, { url: string; expiresAt: number }>();
 
   constructor(
     @Optional() private readonly mezonBotService?: MezonBotService,
     @Optional() @Inject(APP_CONFIG) private readonly config?: AppConfig,
+    @Optional() private readonly prisma?: PrismaService,
   ) {
     this.lookupFn = (hostname) => dnsLookup(hostname, { all: true });
     this.fetchFn = fetch;
   }
 
-  private getProxySigningSecret(): string {
-    return (
-      this.config?.tokenEncryptionKey ||
-      this.config?.mezon?.token ||
-      this.config?.databaseUrl ||
-      'mezon-sync-threads-media-proxy'
-    );
-  }
-
-  private signThreadsProxyParams(url: string, exp: number): string {
-    return createHmac('sha256', this.getProxySigningSecret())
-      .update(`${exp}:${url}`)
-      .digest('hex')
-      .slice(0, 32);
-  }
-
-  buildThreadsProxyUrl(imageUrl: string, nowMs = Date.now()): string | null {
-    if (!isPublicHttpsBaseUrl(this.config?.publicBaseUrl)) {
-      return null;
+  private async resolveActiveFacebookCredentials(): Promise<{
+    pageId: string;
+    accessToken: string;
+  } | null> {
+    if (this.prisma?.socialAccount) {
+      try {
+        const account = await this.prisma.socialAccount.findFirst({
+          where: { platform: SocialPlatform.facebook, isActive: true },
+          orderBy: { createdAt: 'desc' },
+          select: { externalId: true, accessToken: true },
+        });
+        if (account?.externalId && account?.accessToken) {
+          const decrypted = decryptToken(account.accessToken, this.config?.tokenEncryptionKey);
+          if (decrypted.trim()) {
+            return { pageId: account.externalId.trim(), accessToken: decrypted.trim() };
+          }
+        }
+      } catch (err) {
+        this.logger.warn(
+          `Could not resolve Facebook account for Threads media relay: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
     }
-    const exp = Math.floor(nowMs / 1000) + THREADS_PROXY_TTL_SEC;
-    const sig = this.signThreadsProxyParams(imageUrl, exp);
-    const params = new URLSearchParams({
-      url: imageUrl,
-      exp: String(exp),
-      sig,
-    });
-    return `${this.config!.publicBaseUrl}/api/media/threads-image?${params.toString()}`;
+
+    if (this.config?.facebook?.pageId && this.config?.facebook?.pageAccessToken) {
+      return {
+        pageId: this.config.facebook.pageId.trim(),
+        accessToken: this.config.facebook.pageAccessToken.trim(),
+      };
+    }
+
+    return null;
+  }
+
+  async uploadTempCompressedPhotoToFacebook(
+    buffer: Buffer,
+    creds: { pageId: string; accessToken: string },
+    filename = 'threads-image.jpg',
+    fetchImpl: typeof fetch = this.fetchFn,
+  ): Promise<string> {
+    const formData = new FormData();
+    formData.append(
+      'source',
+      new Blob([new Uint8Array(buffer)], { type: 'image/jpeg' }),
+      filename.endsWith('.jpg') ? filename : `${filename}.jpg`,
+    );
+    formData.append('published', 'false');
+    formData.append('temporary', 'true');
+    formData.append('access_token', creds.accessToken);
+
+    const uploadRes = await fetchImpl(
+      `${FACEBOOK_GRAPH_BASE_URL}/${encodeURIComponent(creds.pageId)}/photos?fields=id,images`,
+      {
+        method: 'POST',
+        body: formData,
+        signal: AbortSignal.timeout(30_000),
+      },
+    );
+    const uploadJson = (await uploadRes.json().catch(() => ({}))) as {
+      id?: string;
+      images?: Array<{ source?: string; width?: number }>;
+      error?: { message?: string };
+    };
+    if (!uploadRes.ok || !uploadJson.id) {
+      throw new BadGatewayException(
+        `Không thể tạo ảnh tạm qua Facebook Graph (HTTP ${uploadRes.status}): ${uploadJson.error?.message ?? 'Unknown error'}`,
+      );
+    }
+
+    const inlineSource = uploadJson.images?.[0]?.source?.trim();
+    if (inlineSource) {
+      return inlineSource;
+    }
+
+    const detailRes = await fetchImpl(
+      `${FACEBOOK_GRAPH_BASE_URL}/${encodeURIComponent(uploadJson.id)}?fields=images&access_token=${encodeURIComponent(creds.accessToken)}`,
+      {
+        method: 'GET',
+        signal: AbortSignal.timeout(15_000),
+      },
+    );
+    const detailJson = (await detailRes.json().catch(() => ({}))) as {
+      images?: Array<{ source?: string; width?: number }>;
+      error?: { message?: string };
+    };
+    const cdnUrl = detailJson.images?.[0]?.source?.trim();
+    if (!detailRes.ok || !cdnUrl) {
+      throw new BadGatewayException(
+        `Không lấy được URL ảnh tạm từ Facebook Graph (HTTP ${detailRes.status}): ${detailJson.error?.message ?? 'No image source'}`,
+      );
+    }
+
+    return cdnUrl;
   }
 
   async compressImageForThreads(buffer: Buffer): Promise<Buffer> {
@@ -197,7 +264,7 @@ export class MediaService {
           fit: 'inside',
           withoutEnlargement: true,
         })
-        .jpeg({ quality, mozjpeg: true })
+        .jpeg({ quality })
         .toBuffer();
 
       if (lastOutput.byteLength <= THREADS_SAFE_IMAGE_BYTES) {
@@ -208,53 +275,19 @@ export class MediaService {
     return lastOutput;
   }
 
-  async getCompressedThreadsImage(
-    rawUrl: string,
-    expRaw: string,
-    sigRaw: string,
-    deps?: { fetchImpl?: typeof fetch; lookup?: DnsLookupFn; nowMs?: number },
-  ): Promise<{ buffer: Buffer; contentType: string }> {
-    const url = (rawUrl ?? '').trim();
-    const exp = Number(expRaw);
-    const sig = (sigRaw ?? '').trim();
-
-    if (!url || !Number.isFinite(exp) || !sig) {
-      throw new BadRequestException('Thiếu tham số xác thực ảnh nén Threads.');
-    }
-
-    const nowSec = Math.floor((deps?.nowMs ?? Date.now()) / 1000);
-    if (exp < nowSec) {
-      throw new BadRequestException('Link ảnh nén tạm cho Threads đã hết hạn.');
-    }
-
-    const expectedSig = this.signThreadsProxyParams(url, exp);
-    const sigBuf = Buffer.from(sig, 'utf8');
-    const expBuf = Buffer.from(expectedSig, 'utf8');
-    if (sigBuf.length !== expBuf.length || !timingSafeEqual(sigBuf, expBuf)) {
-      throw new BadRequestException('Chữ ký xác thực ảnh nén Threads không hợp lệ.');
-    }
-
-    const media = await this.fetchMedia(url, {
-      fetchImpl: deps?.fetchImpl,
-      lookup: deps?.lookup,
-    });
-    const originalMb = (media.buffer.byteLength / (1024 * 1024)).toFixed(2);
-    const compressedBuffer = await this.compressImageForThreads(media.buffer);
-    const compressedMb = (compressedBuffer.byteLength / (1024 * 1024)).toFixed(2);
-    this.logger.log(
-      `Served compressed Threads image ${media.filename}: ${originalMb}MB (${media.contentType}) -> ${compressedMb}MB (image/jpeg)`,
-    );
-
-    return {
-      buffer: compressedBuffer,
-      contentType: 'image/jpeg',
-    };
-  }
-
   async prepareThreadsImageUrl(
     imageUrl: string,
     deps?: { fetchImpl?: typeof fetch; lookup?: DnsLookupFn },
   ): Promise<PreparedThreadsImage> {
+    const cacheKey = getImageCacheKey(imageUrl);
+    const cached = this.threadsRelayCache.get(cacheKey);
+    if (cached) {
+      if (cached.expiresAt > Date.now()) {
+        return { url: cached.url, compressed: true };
+      }
+      this.threadsRelayCache.delete(cacheKey);
+    }
+
     const fetchImpl = deps?.fetchImpl ?? this.fetchFn;
     let detectedBytes: number | null = null;
     let detectedContentType = '';
@@ -283,32 +316,68 @@ export class MediaService {
       // Fallback to fetching full media if HEAD is unavailable
     }
 
-    // 2. If HEAD didn't give size/format, fetch once to verify whether compression is actually needed
-    if (detectedBytes === null) {
-      const media = await this.fetchMedia(imageUrl, {
+    // 2. Download media if needed (either HEAD didn't give size/format or we need to compress via Facebook CDN relay)
+    const fbCreds = await this.resolveActiveFacebookCredentials();
+    let downloadedMedia: ProxiedMedia | null = null;
+
+    if (detectedBytes === null || fbCreds) {
+      const fetchOpts = {
         fetchImpl,
         ...(deps?.lookup ? { lookup: deps.lookup } : {}),
-      });
-      detectedBytes = media.buffer.byteLength;
-      detectedContentType = media.contentType;
+      };
+      try {
+        downloadedMedia = await this.fetchMedia(imageUrl, fetchOpts);
+      } catch (err) {
+        // Mezon CDN can briefly return HTTP 404/5xx right after uploading large 20-45MB files
+        const isTransientMediaError =
+          err instanceof BadGatewayException && /HTTP (404|5\d\d)/i.test(err.message);
+        if (!isTransientMediaError) {
+          throw err;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+        downloadedMedia = await this.fetchMedia(imageUrl, fetchOpts);
+      }
+      detectedBytes = downloadedMedia.buffer.byteLength;
+      detectedContentType = downloadedMedia.contentType;
       if (
-        media.buffer.byteLength <= THREADS_SAFE_IMAGE_BYTES &&
-        isThreadsNativeContentType(media.contentType)
+        downloadedMedia.buffer.byteLength <= THREADS_SAFE_IMAGE_BYTES &&
+        isThreadsNativeContentType(downloadedMedia.contentType)
       ) {
         return { url: imageUrl, compressed: false };
       }
     }
 
-    // 3. Stateless signed HTTPS proxy URL (works on both Vercel Serverless and VPS; 0 external services)
-    const proxyUrl = this.buildThreadsProxyUrl(imageUrl);
-    if (proxyUrl) {
-      return {
-        url: proxyUrl,
-        compressed: true,
-      };
+    // 3. Compress with sharp & host as hidden temporary Facebook photo (Meta CDN fbcdn.net -> works everywhere, bypasses Nginx Basic Auth)
+    if (fbCreds && downloadedMedia) {
+      try {
+        const originalMb = (downloadedMedia.buffer.byteLength / (1024 * 1024)).toFixed(2);
+        const compressedBuffer = await this.compressImageForThreads(downloadedMedia.buffer);
+        const compressedMb = (compressedBuffer.byteLength / (1024 * 1024)).toFixed(2);
+        const fbCdnUrl = await this.uploadTempCompressedPhotoToFacebook(
+          compressedBuffer,
+          fbCreds,
+          downloadedMedia.filename.replace(/\.[^.]+$/, '.jpg'),
+          fetchImpl,
+        );
+        this.threadsRelayCache.set(cacheKey, {
+          url: fbCdnUrl,
+          expiresAt: Date.now() + THREADS_RELAY_CACHE_TTL_MS,
+        });
+        this.logger.log(
+          `Compressed & relayed Threads image ${downloadedMedia.filename} via Facebook temp CDN: ${originalMb}MB -> ${compressedMb}MB`,
+        );
+        return {
+          url: fbCdnUrl,
+          compressed: true,
+        };
+      } catch (err) {
+        this.logger.warn(
+          `Facebook temp photo relay failed for ${downloadedMedia.filename}: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
     }
 
-    // 4. PUBLIC_BASE_URL not configured (e.g. localhost) -> return concise user-friendly error
+    // 4. No active Facebook Page relay available -> concise user-friendly error
     const sizeMb = (detectedBytes / (1024 * 1024)).toFixed(2);
     const errorMsg =
       detectedBytes > THREADS_SAFE_IMAGE_BYTES
