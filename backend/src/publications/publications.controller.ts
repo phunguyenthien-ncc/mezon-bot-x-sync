@@ -190,4 +190,9 @@ export class PublicationsController {
       async: asyncFlag === '1' || asyncFlag === 'true',
     });
   }
+
+  @Delete('publications/:id')
+  async deletePublication(@Param('id', new ParseUUIDPipe()) publicationId: string) {
+    return this.publicationsService.deletePublication(publicationId);
+  }
 }

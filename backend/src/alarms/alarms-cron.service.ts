@@ -79,13 +79,21 @@ export class AlarmsCronService {
         },
       });
 
+      const contact = await this.prisma.mezonContact
+        ?.findFirst({
+          where: { mezonUserId: alarm.targetMezonUserId },
+          select: { username: true },
+        })
+        .catch(() => null);
+
       const sent = await this.mezonBot.sendAlarmReminder({
         channelId: alarm.post.mezonChannelId,
         targetMezonUserId: alarm.targetMezonUserId,
         targetDisplayName:
-          alarm.targetMezonUserId === alarm.post.authorMezonId
+          contact?.username ||
+          (alarm.targetMezonUserId === alarm.post.authorMezonId
             ? alarm.post.authorName
-            : alarm.targetMezonUserId,
+            : alarm.targetMezonUserId),
         postId: alarm.post.id,
         previewText: alarm.post.finalContent || alarm.post.rawContent,
       });

@@ -20,14 +20,15 @@ describe('MezonBotService.sendAlarmReminder (MX-11)', () => {
     llm: null,
   };
 
-  it('sends channel message tagging targetMezonUserId with /posts/:id preview link', async () => {
-    const send = jest.fn().mockResolvedValue(undefined);
-    const fetch = jest.fn().mockResolvedValue({ send });
+  it('sends private DM to targetMezonUserId with /posts/:id preview link instead of posting publicly to channel', async () => {
+    const sendDM = jest.fn().mockResolvedValue(undefined);
+    const fetchUser = jest.fn().mockResolvedValue({ sendDM });
+    const fetchChannel = jest.fn();
 
     const bot = new MezonBotService(config, {} as PostsService);
     Object.assign(bot, {
       isConnected: true,
-      client: { channels: { fetch } },
+      client: { users: { fetch: fetchUser }, channels: { fetch: fetchChannel } },
     });
 
     const ok = await bot.sendAlarmReminder({
@@ -39,16 +40,12 @@ describe('MezonBotService.sendAlarmReminder (MX-11)', () => {
     });
 
     expect(ok).toBe(true);
-    expect(fetch).toHaveBeenCalledWith('111111111111111111');
-    expect(send).toHaveBeenCalledTimes(1);
+    expect(fetchUser).toHaveBeenCalledWith('222222222222222222');
+    expect(sendDM).toHaveBeenCalledTimes(1);
+    expect(fetchChannel).not.toHaveBeenCalled();
 
-    const [content, mentions] = send.mock.calls[0] as [
-      { t: string },
-      Array<{ user_id: string; s: number; e: number }>,
-    ];
+    const [content] = sendDM.mock.calls[0] as [{ t: string }];
+    expect(content.t).toContain('@Phu');
     expect(content.t).toContain('http://localhost:5173/posts/post-uuid-123');
-    expect(mentions).toHaveLength(1);
-    expect(mentions[0].user_id).toBe('222222222222222222');
-    expect(content.t.slice(mentions[0].s, mentions[0].e)).toBe('@Phu');
   });
 });
