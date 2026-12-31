@@ -323,7 +323,7 @@ export const apiClient = {
 
   publishPublicationNow(publicationId: string): Promise<PostPublication> {
     return requestJson<PostPublication>(
-      `/api/publications/${encodeURIComponent(publicationId)}/publish-now`,
+      `/api/publications/${encodeURIComponent(publicationId)}/publish-now?async=1`,
       {
         method: 'POST',
       },
