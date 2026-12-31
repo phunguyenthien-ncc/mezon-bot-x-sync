@@ -182,7 +182,12 @@ export class PublicationsController {
 
   @Post('publications/:id/publish-now')
   @HttpCode(200)
-  async publishNow(@Param('id', new ParseUUIDPipe()) publicationId: string) {
-    return this.publicationsService.publishNow(publicationId);
+  async publishNow(
+    @Param('id', new ParseUUIDPipe()) publicationId: string,
+    @Query('async') asyncFlag?: string,
+  ) {
+    return this.publicationsService.publishNow(publicationId, {
+      async: asyncFlag === '1' || asyncFlag === 'true',
+    });
   }
 }
