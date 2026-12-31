@@ -541,6 +541,27 @@ export class PublicationsService {
     return runPublishJob();
   }
 
+  async deletePublication(publicationId: string): Promise<{ deleted: boolean; id: string }> {
+    const existing = await this.prisma.postPublication.findUnique({
+      where: { id: publicationId },
+    });
+    if (!existing) {
+      throw new NotFoundException(`Không tìm thấy lịch đăng ${publicationId}`);
+    }
+    if (existing.status === PublicationStatus.publishing) {
+      throw new BadRequestException('Bài viết đang trong quá trình đăng, không thể đặt lại lúc này.');
+    }
+
+    await this.prisma.postPublication.delete({
+      where: { id: publicationId },
+    });
+
+    this.logger.log(
+      `Reset publication ${publicationId} (${existing.platform}) for post ${existing.postId}`,
+    );
+    return { deleted: true, id: publicationId };
+  }
+
   async publishThreadsNow(postId: string, socialAccountId?: string) {
     const publisher =
       this.threadsPublisher ??

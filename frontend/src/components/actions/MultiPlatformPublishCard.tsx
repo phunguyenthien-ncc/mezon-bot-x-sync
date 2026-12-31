@@ -13,6 +13,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { apiClient } from '../../api/client';
+import { ConfirmDialog } from '../common/ConfirmDialog';
 import type { PostPublication, SocialAccount, SocialPlatform } from '../../types/post';
 import { formatDateTime } from '../../utils/format';
 import { isImageAttachment } from '../../utils/imageClipboard';
@@ -70,6 +71,8 @@ export function MultiPlatformPublishCard({
   const [submitting, setSubmitting] = useState(false);
   const [retryingId, setRetryingId] = useState<string | null>(null);
   const [publishingNowId, setPublishingNowId] = useState<string | null>(null);
+  const [pendingRepublish, setPendingRepublish] = useState<PostPublication | null>(null);
+  const [resettingRepublish, setResettingRepublish] = useState(false);
 
   const publicationsRef = useRef(publications);
   publicationsRef.current = publications;
@@ -366,6 +369,29 @@ export function MultiPlatformPublishCard({
     }
   };
 
+  const handleConfirmRepublish = async () => {
+    if (!pendingRepublish) return;
+    setResettingRepublish(true);
+    try {
+      await apiClient.deletePublication(pendingRepublish.id);
+      const next = publications.filter((p) => p.id !== pendingRepublish.id);
+      onPublicationsChange(next);
+      setSelectedPlatforms((prev) => ({ ...prev, [pendingRepublish.platform]: true }));
+      onNotify(
+        `Đã mở khóa ${PLATFORM_LABELS[pendingRepublish.platform]} — hãy chọn đúng tài khoản đích rồi bấm Đăng ngay.`,
+        'info',
+      );
+      setPendingRepublish(null);
+    } catch (err) {
+      onNotify(
+        err instanceof Error ? err.message : 'Không thể đặt lại trạng thái để đăng lại.',
+        'error',
+      );
+    } finally {
+      setResettingRepublish(false);
+    }
+  };
+
   return (
     <section className="card multi-platform-card" aria-label="Xuất bản đa nền tảng">
       <div className="section-header" style={{ marginBottom: 12 }}>
@@ -423,6 +449,19 @@ export function MultiPlatformPublishCard({
                     >
                       Xem bài <ExternalLink size={12} />
                     </a>
+                  )}
+
+                  {pub && isPublished && (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost"
+                      onClick={() => setPendingRepublish(pub)}
+                      disabled={isBusy || resettingRepublish}
+                      title={`Đặt lại để đăng bài này sang tài khoản ${PLATFORM_LABELS[platform]} khác`}
+                    >
+                      <RotateCcw size={12} />
+                      Đăng lại
+                    </button>
                   )}
 
                   {pub && (pub.status === 'approved' || pub.status === 'pending') && (
@@ -680,6 +719,25 @@ export function MultiPlatformPublishCard({
           )}
         </button>
       </div>
+
+      <ConfirmDialog
+        open={Boolean(pendingRepublish)}
+        title={
+          pendingRepublish
+            ? `Đăng lại lên ${PLATFORM_LABELS[pendingRepublish.platform]}?`
+            : 'Đăng lại bài viết?'
+        }
+        description={
+          pendingRepublish
+            ? `Bài viết này đã được đăng lên ${PLATFORM_LABELS[pendingRepublish.platform]}${pendingRepublish.publishedAt ? ` lúc ${formatDateTime(pendingRepublish.publishedAt)}` : ''}. Thao tác này chỉ mở khóa lại trạng thái để bạn tự chọn tài khoản đích khác (không tự động đăng trùng).`
+            : ''
+        }
+        confirmLabel="Mở khóa để đăng lại"
+        cancelLabel="Hủy"
+        loading={resettingRepublish}
+        onCancel={() => setPendingRepublish(null)}
+        onConfirm={() => void handleConfirmRepublish()}
+      />
     </section>
   );
 }
