@@ -10,7 +10,7 @@ import {
   Send,
   Zap,
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { apiClient } from '../../api/client';
 import type { PostPublication, SocialAccount, SocialPlatform } from '../../types/post';
@@ -70,6 +70,55 @@ export function MultiPlatformPublishCard({
   const [submitting, setSubmitting] = useState(false);
   const [retryingId, setRetryingId] = useState<string | null>(null);
   const [publishingNowId, setPublishingNowId] = useState<string | null>(null);
+
+  const publicationsRef = useRef(publications);
+  publicationsRef.current = publications;
+  const onPublicationsChangeRef = useRef(onPublicationsChange);
+  onPublicationsChangeRef.current = onPublicationsChange;
+  const onNotifyRef = useRef(onNotify);
+  onNotifyRef.current = onNotify;
+
+  const hasPublishing = publications.some((p) => p.status === 'publishing');
+
+  useEffect(() => {
+    if (!hasPublishing) return;
+
+    let cancelled = false;
+    const poll = async () => {
+      try {
+        const latest = await apiClient.listPostPublications(postId);
+        if (cancelled) return;
+
+        const prevById = new Map(publicationsRef.current.map((p) => [p.id, p]));
+        for (const item of latest) {
+          const prev = prevById.get(item.id);
+          if (prev?.status === 'publishing' && item.status === 'published') {
+            onNotifyRef.current(
+              `Đã đăng thành công lên ${PLATFORM_LABELS[item.platform]}!`,
+              'success',
+            );
+          } else if (prev?.status === 'publishing' && item.status === 'failed') {
+            onNotifyRef.current(
+              item.lastError || `Đăng lên ${PLATFORM_LABELS[item.platform]} thất bại.`,
+              'error',
+            );
+          }
+        }
+        onPublicationsChangeRef.current(latest);
+      } catch {
+        // Non-blocking poll error; next tick will retry
+      }
+    };
+
+    const timer = window.setInterval(() => {
+      void poll();
+    }, 2500);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [hasPublishing, postId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -224,14 +273,16 @@ export function MultiPlatformPublishCard({
             platform,
             social_account_id: selectedAccountIds[platform] || null,
             scheduled_at: nowIso,
-            status: 'approved',
+            status: 'pending',
           }),
         ),
       );
 
       const finalPubs = await Promise.all(
         scheduledPubs.map((pub) =>
-          pub.status === 'published' ? Promise.resolve(pub) : apiClient.publishPublicationNow(pub.id),
+          pub.status === 'published' || pub.status === 'publishing'
+            ? Promise.resolve(pub)
+            : apiClient.publishPublicationNow(pub.id),
         ),
       );
 
@@ -249,16 +300,22 @@ export function MultiPlatformPublishCard({
       onPublicationsChange(merged);
 
       const succeeded = finalPubs.filter((p) => p.status === 'published');
+      const inProgress = finalPubs.filter((p) => p.status === 'publishing');
       const failed = finalPubs.filter((p) => p.status === 'failed');
-      if (failed.length === 0) {
-        onNotify(
-          `Đã đăng ngay thành công lên ${succeeded.map((p) => PLATFORM_LABELS[p.platform]).join(' & ')}!`,
-          'success',
-        );
-      } else {
+      if (failed.length > 0) {
         onNotify(
           failed.map((p) => `${PLATFORM_LABELS[p.platform]}: ${p.lastError || 'Thất bại'}`).join(' | '),
           'error',
+        );
+      } else if (inProgress.length > 0) {
+        onNotify(
+          `Đang đăng ngầm lên ${inProgress.map((p) => PLATFORM_LABELS[p.platform]).join(' & ')} — bạn có thể tiếp tục làm việc khác.`,
+          'info',
+        );
+      } else if (succeeded.length > 0) {
+        onNotify(
+          `Đã đăng ngay thành công lên ${succeeded.map((p) => PLATFORM_LABELS[p.platform]).join(' & ')}!`,
+          'success',
         );
       }
     } catch (err) {
@@ -291,6 +348,11 @@ export function MultiPlatformPublishCard({
       mergePublication(updated);
       if (updated.status === 'published') {
         onNotify(`Đã đăng thành công lên ${PLATFORM_LABELS[pub.platform]}!`, 'success');
+      } else if (updated.status === 'publishing') {
+        onNotify(
+          `Đang đăng ngầm lên ${PLATFORM_LABELS[pub.platform]} — bạn có thể tiếp tục làm việc khác.`,
+          'info',
+        );
       } else if (updated.status === 'failed') {
         onNotify(
           updated.lastError || `Đăng lên ${PLATFORM_LABELS[pub.platform]} thất bại.`,
@@ -327,12 +389,13 @@ export function MultiPlatformPublishCard({
             if (!pub) return null;
             const isFailed = pub.status === 'failed';
             const isPublished = pub.status === 'published';
+            const isPublishing = pub.status === 'publishing';
             const isBusy = retryingId === pub.id || publishingNowId === pub.id;
 
             return (
               <div
                 key={platform}
-                className={`mp-status-row${isFailed ? ' is-failed' : ''}${isPublished ? ' is-published' : ''}`}
+                className={`mp-status-row${isFailed ? ' is-failed' : ''}${isPublished ? ' is-published' : ''}${isPublishing ? ' is-publishing' : ''}`}
               >
                 <div className="mp-status-row-top">
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
@@ -343,6 +406,13 @@ export function MultiPlatformPublishCard({
                   </div>
 
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  {pub && isPublishing && (
+                    <span className="mp-publishing-live-pill">
+                      <span className="mp-live-dot" aria-hidden="true" />
+                      Chạy ngầm
+                    </span>
+                  )}
+
                   {pub && isPublished && pub.externalUrl && (
                     <a
                       href={pub.externalUrl}
@@ -404,6 +474,22 @@ export function MultiPlatformPublishCard({
                 </div>
               )}
 
+              {pub && isPublishing && (
+                <div className="mp-publishing-body">
+                  <div className="mp-progress-track" aria-hidden="true">
+                    <div className="mp-progress-bar" />
+                  </div>
+                  <div className="mp-status-meta publishing">
+                    <Loader2 size={12} className="spin" style={{ flexShrink: 0 }} />
+                    <span>
+                      {imageCount > 0
+                        ? `Đang tối ưu ${imageCount} ảnh & đăng lên ${PLATFORM_LABELS[platform]} — bạn có thể chuyển sang bài khác.`
+                        : `Đang xuất bản lên ${PLATFORM_LABELS[platform]} — bạn có thể chuyển sang bài khác.`}
+                    </span>
+                  </div>
+                </div>
+              )}
+
               {pub && isPublished && pub.publishedAt && (
                 <div className="mp-status-meta success">
                   <CheckCircle2 size={12} />
@@ -438,14 +524,16 @@ export function MultiPlatformPublishCard({
             const checked = selectedPlatforms[platform];
             const existingPub = pubByPlatform[platform];
             const alreadyPublished = existingPub?.status === 'published';
+            const currentlyPublishing = existingPub?.status === 'publishing';
+            const isLocked = alreadyPublished || currentlyPublishing;
 
             return (
-              <div key={platform} className={`mp-platform-option${checked ? ' checked' : ''}`}>
+              <div key={platform} className={`mp-platform-option${checked && !isLocked ? ' checked' : ''}`}>
                 <label className="mp-checkbox-label">
                   <input
                     type="checkbox"
-                    checked={checked}
-                    disabled={alreadyPublished}
+                    checked={checked && !isLocked}
+                    disabled={isLocked}
                     onChange={() => handleTogglePlatform(platform)}
                     style={{ accentColor: 'var(--accent)', width: 15, height: 15, margin: 0 }}
                   />
@@ -455,9 +543,14 @@ export function MultiPlatformPublishCard({
                       (Đã đăng)
                     </span>
                   )}
+                  {currentlyPublishing && (
+                    <span className="mp-publishing-inline-tag">
+                      <Loader2 size={11} className="spin" /> Đang đăng...
+                    </span>
+                  )}
                 </label>
 
-                {checked && !alreadyPublished && (
+                {checked && !isLocked && (
                   <div style={{ marginTop: 6 }}>
                     {loadingAccounts ? (
                       <span className="text-muted" style={{ fontSize: 11.5 }}>

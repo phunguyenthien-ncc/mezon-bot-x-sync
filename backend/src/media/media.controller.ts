@@ -44,24 +44,4 @@ export class MediaController {
 
     res.send(media.buffer);
   }
-
-  @Get('threads-image')
-  async threadsImage(
-    @Query('url') url: string | undefined,
-    @Query('exp') exp: string | undefined,
-    @Query('sig') sig: string | undefined,
-    @Res() res: Response,
-  ): Promise<void> {
-    const compressed = await this.mediaService.getCompressedThreadsImage(
-      url ?? '',
-      exp ?? '',
-      sig ?? '',
-    );
-
-    res.setHeader('Content-Type', compressed.contentType);
-    res.setHeader('Content-Length', String(compressed.buffer.length));
-    res.setHeader('Cache-Control', 'public, max-age=300');
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.send(compressed.buffer);
-  }
 }

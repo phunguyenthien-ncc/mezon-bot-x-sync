@@ -1,6 +1,5 @@
 import { SocialPlatform } from '@prisma/client';
 import sharp from 'sharp';
-import type { AppConfig } from '../src/config/app-config';
 import { MediaService } from '../src/media/media.service';
 import {
   appendClanInviteToContent,
@@ -387,7 +386,7 @@ describe('ThreadsPublisher (TH-01)', () => {
     });
   });
 
-  describe('MediaService stateless Threads image compression proxy', () => {
+  describe('MediaService Threads image compression & Facebook temp CDN relay', () => {
     const publicLookup = async () => [{ address: '93.184.216.34' }];
 
     it('skips compression when HEAD reports small JPEG/PNG image', async () => {
@@ -412,27 +411,60 @@ describe('ThreadsPublisher (TH-01)', () => {
       });
     });
 
-    it('builds stateless signed HTTPS proxy URL and serves sharp-compressed JPEG on demand', async () => {
+    it('throws clear 8MB PayloadTooLargeException when no active Facebook account is available', async () => {
+      const mediaService = new MediaService();
+      const fetchMock = jest.fn(async () => ({
+        ok: true,
+        status: 200,
+        headers: new Headers({
+          'content-length': String(24 * 1024 * 1024),
+          'content-type': 'image/png',
+        }),
+      })) as unknown as typeof fetch;
+
+      await expect(
+        mediaService.prepareThreadsImageUrl('https://cdn.mezon.ai/heavy.png', {
+          fetchImpl: fetchMock,
+          lookup: publicLookup,
+        }),
+      ).rejects.toThrow(/vượt quá giới hạn 8MB của Threads/);
+    });
+
+    it('compresses and relays oversized image via Facebook temp photo CDN (fbcdn.net) when active Facebook account exists', async () => {
       const sampleWebp = await sharp({
-        create: { width: 64, height: 64, channels: 3, background: { r: 220, g: 100, b: 50 } },
+        create: { width: 64, height: 64, channels: 3, background: { r: 24, g: 119, b: 242 } },
       })
         .webp()
         .toBuffer();
 
-      const config = {
-        publicBaseUrl: 'https://mezon-x-sync.vercel.app',
-        tokenEncryptionKey: 'test-secret-key-123456',
-      } as AppConfig;
-      const mediaService = new MediaService(undefined, config);
+      const mockPrisma = {
+        socialAccount: {
+          findFirst: jest.fn().mockResolvedValue({
+            externalId: '1572236139301216',
+            accessToken: 'fb-page-token-123',
+          }),
+        },
+      } as unknown as import('../src/prisma/prisma.service').PrismaService;
 
-      const fetchMock = jest.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+      const mediaService = new MediaService(undefined, undefined, mockPrisma);
+
+      const fetchMock = jest.fn(async (url: string | URL | Request, init?: RequestInit) => {
+        const u = String(url);
+        if (u.includes('graph.facebook.com/v21.0/1572236139301216/photos') && init?.method === 'POST') {
+          return mockJsonResponse({ id: 'temp-photo-999' });
+        }
+        if (u.includes('graph.facebook.com/v21.0/temp-photo-999?fields=images')) {
+          return mockJsonResponse({
+            images: [{ source: 'https://scontent.xx.fbcdn.net/v/t39.30808-6/compressed.jpg', width: 2048 }],
+          });
+        }
         if (init?.method === 'HEAD') {
           return {
             ok: true,
             status: 200,
             headers: new Headers({
-              'content-length': String(25 * 1024 * 1024),
-              'content-type': 'image/png',
+              'content-length': String(sampleWebp.byteLength),
+              'content-type': 'image/webp',
             }),
           };
         }
@@ -451,57 +483,15 @@ describe('ThreadsPublisher (TH-01)', () => {
         };
       }) as unknown as typeof fetch;
 
-      const prepared = await mediaService.prepareThreadsImageUrl(
-        'https://cdn.mezon.ai/heavy.png',
-        { fetchImpl: fetchMock, lookup: publicLookup },
-      );
+      const res = await mediaService.prepareThreadsImageUrl('https://cdn.mezon.ai/heavy.webp', {
+        fetchImpl: fetchMock,
+        lookup: publicLookup,
+      });
 
-      expect(prepared.compressed).toBe(true);
-      const parsed = new URL(prepared.url);
-      expect(parsed.origin + parsed.pathname).toBe(
-        'https://mezon-x-sync.vercel.app/api/media/threads-image',
-      );
-
-      // Verify stateless verification works even on a brand-new MediaService instance (serverless)
-      const secondInstance = new MediaService(undefined, config);
-      const served = await secondInstance.getCompressedThreadsImage(
-        parsed.searchParams.get('url')!,
-        parsed.searchParams.get('exp')!,
-        parsed.searchParams.get('sig')!,
-        { fetchImpl: fetchMock, lookup: publicLookup },
-      );
-
-      expect(served.contentType).toBe('image/jpeg');
-      expect(served.buffer.byteLength).toBeGreaterThan(0);
-
-      // Reject tampered signature
-      await expect(
-        secondInstance.getCompressedThreadsImage(
-          parsed.searchParams.get('url')!,
-          parsed.searchParams.get('exp')!,
-          '00000000000000000000000000000000',
-          { fetchImpl: fetchMock, lookup: publicLookup },
-        ),
-      ).rejects.toThrow(/Chữ ký/);
-    });
-
-    it('throws clear PayloadTooLargeException when PUBLIC_BASE_URL is not configured', async () => {
-      const mediaService = new MediaService();
-      const fetchMock = jest.fn(async () => ({
-        ok: true,
-        status: 200,
-        headers: new Headers({
-          'content-length': String(24 * 1024 * 1024),
-          'content-type': 'image/png',
-        }),
-      })) as unknown as typeof fetch;
-
-      await expect(
-        mediaService.prepareThreadsImageUrl('https://cdn.mezon.ai/heavy.png', {
-          fetchImpl: fetchMock,
-          lookup: publicLookup,
-        }),
-      ).rejects.toThrow(/vượt quá giới hạn 8MB của Threads/);
+      expect(res).toEqual({
+        url: 'https://scontent.xx.fbcdn.net/v/t39.30808-6/compressed.jpg',
+        compressed: true,
+      });
     });
   });
 });

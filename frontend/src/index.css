@@ -4533,3 +4533,107 @@ kbd {
   background: var(--status-posted-dot);
   flex-shrink: 0;
 }
+
+/* Publishing (Background Async) Card Polish */
+.mp-status-row.is-publishing {
+  border-color: rgba(139, 92, 246, 0.42);
+  background: rgba(139, 92, 246, 0.06);
+}
+
+[data-theme='dark'] .mp-status-row.is-publishing {
+  border-color: rgba(167, 139, 250, 0.4);
+  background: rgba(139, 92, 246, 0.12);
+}
+
+.mp-publishing-live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #7c3aed;
+  background: rgba(139, 92, 246, 0.12);
+}
+
+[data-theme='dark'] .mp-publishing-live-pill {
+  color: #c4b5fd;
+  background: rgba(139, 92, 246, 0.22);
+}
+
+.mp-live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #8b5cf6;
+  animation: mpPulseDot 1.4s ease-in-out infinite;
+}
+
+@keyframes mpPulseDot {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.4;
+    transform: scale(0.75);
+  }
+}
+
+.mp-publishing-body {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: 2px;
+}
+
+.mp-progress-track {
+  position: relative;
+  height: 4px;
+  width: 100%;
+  border-radius: 999px;
+  background: rgba(139, 92, 246, 0.16);
+  overflow: hidden;
+}
+
+.mp-progress-bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 42%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #168eea 0%, #8b5cf6 100%);
+  animation: mpIndeterminate 1.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes mpIndeterminate {
+  0% {
+    left: -45%;
+  }
+  100% {
+    left: 105%;
+  }
+}
+
+.mp-status-meta.publishing {
+  color: #6d28d9;
+  line-height: 1.4;
+}
+
+[data-theme='dark'] .mp-status-meta.publishing {
+  color: #c4b5fd;
+}
+
+.mp-publishing-inline-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #7c3aed;
+}
+
+[data-theme='dark'] .mp-publishing-inline-tag {
+  color: #c4b5fd;
+}
